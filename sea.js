@@ -54,6 +54,7 @@ function mount(svg,level){
   const paths=[...svg.children],deck=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
   const paintDeck=window.deckLayer?.mount(paths);
   const paintSky=window.windLayer?.mount(svg);
+  const daylight=window.skyLayer?.mount(svg);
   const water=paths.find(p=>p.getAttribute('fill')==='url(#water)');
   const fo=document.createElementNS(ns,'foreignObject'),canvas=document.createElement('canvas');
   fo.setAttribute('width',1200);fo.setAttribute('height',675);
@@ -76,7 +77,7 @@ function mount(svg,level){
     p.setAttribute('transform','translate('+x+' '+y+') rotate('+r+')');p.setAttribute('opacity',o);
   };
   function frame(ms){
-    paintSky?.(ms);
+    paintSky?.(ms);daylight?.(ms);
     const v=window.motionData||{},bad=v.typhoon?1:clamp(.6*(v.wind??severity*18)/18+.4*(v.gust??severity*28)/28);
     const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
     const cancel=clamp((v.cancel??0)/100);
@@ -145,7 +146,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   const builtIn=src.startsWith('/assets/bridge-');
   const sky=window.windLayer?.set(builtIn?(s.config.sky??65):0);
   const hasDeck=s.config.deck??72;
-  if(!builtIn||(!value&&!sky&&!hasDeck))return reset(!builtIn?'自訂圖像 · 未套用海面':'原始 GIF');
+  if(!builtIn||(!value&&!sky&&!hasDeck&&!window.skyLayer))return reset(!builtIn?'自訂圖像 · 未套用海面':'原始 GIF');
   if(loaded&&!manual&&(!feed||feed.hour*1000<Date.now()-3600000)){
     if(!offline&&Date.now()>nextTry){
       nextTry=Date.now()+600000;
@@ -155,7 +156,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   }
   const age=Date.now()/1000-feed?.hour;
   const plain=!value||(!manual&&(!feed?.cells||age>21600||age< -600));
-  if(plain&&!sky&&!hasDeck)return reset('海象預報待更新 · 播放原始 GIF');
+  if(plain&&!sky&&!hasDeck&&!window.skyLayer)return reset('海象預報待更新 · 播放原始 GIF');
   if(plain){
     intensity=0;
     if(stamp!=='plain'){stamp='plain';prior=null;map={tile:document.createElement('canvas'),h:0,dir:0,period:6}}

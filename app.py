@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
-import marine,wind
+import marine,wind,imagery
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
@@ -38,7 +38,7 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    return {'cloud':number(c.get('cloud',66),0,100),'roads':number(c.get('roads',1),0,1),'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
@@ -125,6 +125,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path
         if path=='/api/wind':return self.js(200,wind.snapshot())
+        if path=='/sky.js':return self.send(200,(ROOT/'sky.js').read_bytes(),'text/javascript; charset=utf-8')
+        if path=='/api/imagery':return self.js(200,imagery.manifest())
+        photo=re.fullmatch(r'/(cloud|road)/([0-9]{1,12})[.]jpg',path)
+        if photo:
+            i=int(photo[2])
+            data=imagery.clouds.get(i) if photo[1]=='cloud' else imagery.cams.get(i,(0,'',None))[2]
+            if data:return self.send(200,data,'image/jpeg','public, max-age=3600' if photo[1]=='cloud' else 'no-store')
+            return self.js(404,{'error':'frame unavailable'})
         if path=='/deck.js':return self.send(200,(ROOT/'deck.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/wind.js':return self.send(200,(ROOT/'wind.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
@@ -180,6 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    for task in (imagery.run,imagery.satellite):threading.Thread(target=task,daemon=True).start()
     threading.Thread(target=wind.collect,daemon=True).start()
     threading.Thread(target=marine.collect,daemon=True).start()
     threading.Thread(target=collector,daemon=True).start()

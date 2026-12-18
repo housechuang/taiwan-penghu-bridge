@@ -3,27 +3,54 @@ const original='https://upload.wikimedia.org/wikipedia/commons/2/25/Kaohsiung_Ai
 const photo=new Image();
 let media=photo,uri='',ready=false;
 const credit='高雄小港機場等候區 · 2008 · Alec @ Taiwan · CC BY 2.0 · 透視改作';
+let localSet=[],roads=[],index=0;
 function label(){
- const msg=!(s.config.deck??72)?'':media===photo?(ready?credit:'候機室照片載入中'):'候機室 · 本機試映';
+ const msg=!(s.config.deck??72)?'':media===photo?(ready?credit:'候機室照片載入中'):media.caption;
  text('deckCredit',msg);text('deckNote',msg);
 }
 photo.onload=()=>{ready=true;label()};
-photo.onerror=()=>{if(media===photo){text('deckNote','照片無法載入，可在後台選取本機素材');text('deckCredit','')}};
 photo.src=original;
+function choose(next){
+ if(media!==next){media.pause?.();media=next;if(media.play)media.play().catch(()=>{})}
+ label();
+}
+function advance(){
+ const available=localSet.length?localSet:[photo,...((s.config.roads??1)?roads.filter(x=>Date.now()/1000-x.time<360):[])];
+ index=(index+1)%available.length;choose(available[index]);
+}
+setInterval(advance,20000);
+async function cameras(list){
+ const loaded=await Promise.allSettled(list.map(async info=>{
+   const old=roads.find(x=>x.id===String(info.id)&&x.time===info.time);if(old)return old;
+   const img=new Image();img.src='/road/'+info.id+'.jpg?t='+info.time;
+   img.id=String(info.id);img.time=info.time;
+   img.caption='高速公路局 · '+info.name+' · 快照擷取 '+new Date((info.time+28800)*1000).toISOString().slice(11,19)+' · 透視改作';
+   await img.decode();return img;
+ }));
+ roads=loaded.filter(r=>r.status==='fulfilled').map(r=>r.value);
+ text('roadStatus','目前可輪播 '+roads.length+' 支路況鏡頭。'+roads.map(i=>i.caption.split(' · 快照')[0]).join('、'));
+ if(!localSet.length&&media!==photo)choose((s.config.roads??1)&&roads.find(i=>i.id===media.id)||photo);
+}
+function clear(){
+ for(const x of localSet){x.pause?.();URL.revokeObjectURL(x.src)}
+ localSet=[];index=0;choose(photo);
+}
 $('deckFile').onchange=async e=>{
- const file=e.target.files[0];if(!file)return;
- const video=file.type.startsWith('video/');
- const el=video?document.createElement('video'):new Image();
- const url=URL.createObjectURL(file);
- try{
-   if(video){el.muted=true;el.loop=true;el.playsInline=true}
-   el.src=url;
-   if(video)await el.play();else await el.decode();
-   media.pause?.();if(uri)URL.revokeObjectURL(uri);uri=url;media=el;label();render();
-   text('deckStatus','已載入 '+file.name+'，請回展演畫面。');
- }catch{URL.revokeObjectURL(url);text('deckStatus','無法播放，請選擇其他檔案。')}
+ const files=[...e.target.files];if(!files.length)return;
+ clear();
+ for(const file of files){
+   const video=file.type.startsWith('video/');
+   const el=video?document.createElement('video'):new Image();
+   const url=URL.createObjectURL(file);
+   try{
+     if(video){el.muted=true;el.loop=true;el.playsInline=true;el.src=url;await el.play();el.pause()}
+     else {el.src=url;await el.decode()}
+     el.caption='橋面 · 本機試映 '+(localSet.length+1);localSet.push(el);
+   }catch{URL.revokeObjectURL(url)}
+ }
+ choose(localSet[0]||photo);render();text('deckStatus','載入 '+localSet.length+' / '+files.length+' 個檔案，請回展演畫面。');
 };
-$('deckReset').onclick=()=>{media.pause?.();if(uri)URL.revokeObjectURL(uri);uri='';media=photo;$('deckFile').value='';text('deckStatus','已恢復預設照片');label();render()};
+$('deckReset').onclick=()=>{clear();$('deckFile').value='';text('deckStatus','已恢復預設來源');render()};
 $('deck').oninput=()=>text('deckOut',$('deck').value+'%');
 function mount(paths){
  label();
@@ -42,7 +69,7 @@ function mount(paths){
    if(!alpha||(!ready&&media===photo))return;
    const w=media.videoWidth||media.naturalWidth,h=media.videoHeight||media.naturalHeight;
    if(!w||!h)return;
-   if(media!==previous||media!==photo){
+   if(media!==previous||media.videoWidth){
      tc.drawImage(media,0,0,w,h,0,0,900,450);previous=media;
    }
    for(const [p,c] of pieces){
@@ -66,5 +93,5 @@ function mount(paths){
    }
  };
 }
-window.deckLayer={mount,label};
+window.deckLayer={mount,label,cameras};
 })();
