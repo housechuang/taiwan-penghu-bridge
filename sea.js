@@ -52,6 +52,7 @@ function surface(feed){
 }
 function mount(svg,level){
   const paths=[...svg.children],deck=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
+  const paintSky=window.windLayer?.mount(svg);
   const water=paths.find(p=>p.getAttribute('fill')==='url(#water)');
   const fo=document.createElementNS(ns,'foreignObject'),canvas=document.createElement('canvas');
   fo.setAttribute('width',1200);fo.setAttribute('height',675);
@@ -74,6 +75,7 @@ function mount(svg,level){
     p.setAttribute('transform','translate('+x+' '+y+') rotate('+r+')');p.setAttribute('opacity',o);
   };
   function frame(ms){
+    paintSky?.(ms);
     const q=ms/5760%1,t=q*tau,fade=smooth(q/.13)*smooth((1-q)/.13);
     const blend=smooth((ms-start)/6000);
     const mix=k=>prior?prior[k]+(map[k]-prior[k])*blend:map[k];
@@ -132,7 +134,9 @@ async function backup(){
 }
 window.seaView=async(level,src,alpha,feed,value)=>{
   intensity=value/100;
-  if(!value||!src.startsWith('/assets/bridge-'))return reset(value?'自訂圖像 · 未套用海面':'原始 GIF');
+  const builtIn=src.startsWith('/assets/bridge-');
+  const sky=window.windLayer?.set(builtIn?(s.config.sky??65):0);
+  if(!builtIn||(!value&&!sky))return reset(!builtIn?'自訂圖像 · 未套用海面':'原始 GIF');
   if(loaded&&!manual&&(!feed||feed.hour*1000<Date.now()-3600000)){
     if(!offline&&Date.now()>nextTry){
       nextTry=Date.now()+600000;
@@ -141,11 +145,19 @@ window.seaView=async(level,src,alpha,feed,value)=>{
     if(localFeed&&(!feed||localFeed.hour>feed.hour))feed=localFeed;
   }
   const age=Date.now()/1000-feed?.hour;
-  if(!manual&&(!feed?.cells||age>21600||age< -600))return reset('海象預報待更新 · 播放原始 GIF');
+  const plain=!value||(!manual&&(!feed?.cells||age>21600||age< -600));
+  if(plain&&!sky)return reset('海象預報待更新 · 播放原始 GIF');
+  if(plain){
+    intensity=0;
+    if(stamp!=='plain'){stamp='plain';prior=null;map={tile:document.createElement('canvas'),h:0,dir:0,period:6}}
+    note(value?'海象預報待更新 · 原畫海面':'原畫海面');
+  }else{
   let key=manual?'manual':String(feed.hour);
   if(key!==stamp){prior=map;map=surface(feed);start=performance.now();stamp=key}
   let msg=manual?'C 模式 · 本機海象圖試映（示意動態）':'C 模式 · 臺澎海域 '+(age>=3600?'上次':'')+'預報 '+new Date(feed.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit;
-  note(msg);host.style.opacity=alpha;
+  note(msg);
+  }
+  host.style.opacity=alpha;
   const id=++pending;
   if(scene?.level===level)return;
   try{

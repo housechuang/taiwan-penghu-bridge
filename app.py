@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
-import marine
+import marine,wind
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
@@ -35,7 +35,7 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    return {'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
@@ -100,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/api/wind':return self.js(200,wind.snapshot())
+        if path=='/wind.js':return self.send(200,(ROOT/'wind.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/state':return self.js(200,state())
         if path=='/health':return self.js(200,{'ok':True})
@@ -153,6 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    threading.Thread(target=wind.collect,daemon=True).start()
     threading.Thread(target=marine.collect,daemon=True).start()
     threading.Thread(target=collector,daemon=True).start()
     port=int(os.getenv('PORT','8765'));host=os.getenv('HOST','0.0.0.0')
