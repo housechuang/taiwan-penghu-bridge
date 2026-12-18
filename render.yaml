@@ -3,7 +3,7 @@ services:
     name: taiwan-penghu-bridge
     runtime: python
     plan: free
-    buildCommand: python -m py_compile app.py sources.py
+    buildCommand: pip install -r requirements.txt && python make_gifs.py && python -m py_compile app.py sources.py
     startCommand: python app.py
     healthCheckPath: /health
     envVars:
