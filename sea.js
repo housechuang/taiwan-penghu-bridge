@@ -52,6 +52,7 @@ function surface(feed){
 }
 function mount(svg,level){
   const paths=[...svg.children],deck=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
+  const paintDeck=window.deckLayer?.mount(paths);
   const paintSky=window.windLayer?.mount(svg);
   const water=paths.find(p=>p.getAttribute('fill')==='url(#water)');
   const fo=document.createElementNS(ns,'foreignObject'),canvas=document.createElement('canvas');
@@ -69,18 +70,21 @@ function mount(svg,level){
     else if(i>=deck&&d.includes(','))lines.push([p,d]);
     else if(m&&m[3]==='q'&&d.includes(' t'))(+m[2]>260?waves:clouds).push([p,+m[1],+m[2]]);
   });
-  const bad=(10-level)/9,good=1-bad;
+  const severity=(10-level)/9,good=1-severity;
   svg.style.cssText='display:block;width:100%;height:100%;filter:brightness('+(.82+.22*good)+') saturate('+(.68+good)+')';
   const set=(p,x,y,r=0,o=1)=>{
     p.setAttribute('transform','translate('+x+' '+y+') rotate('+r+')');p.setAttribute('opacity',o);
   };
   function frame(ms){
     paintSky?.(ms);
+    const v=window.motionData||{},bad=v.typhoon?1:clamp(.6*(v.wind??severity*18)/18+.4*(v.gust??severity*28)/28);
+    const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
+    const cancel=clamp((v.cancel??0)/100);
     const q=ms/5760%1,t=q*tau,fade=smooth(q/.13)*smooth((1-q)/.13);
     const blend=smooth((ms-start)/6000);
     const mix=k=>prior?prior[k]+(map[k]-prior[k])*blend:map[k];
-    const h=Math.min(5,mix('h')),dir=mix('dir')*tau/360;
-    const phase=ms*tau/(1000*Math.max(3,mix('period')));
+    const h=Math.min(5,v.wave??mix('h')),dir=mix('dir')*tau/360;
+    const phase=ms*tau/(1000*Math.max(3,v.short??mix('period')));
     const drift=-Math.sin(dir),toward=Math.cos(dir);
     ctx.clearRect(0,240,1200,435);
     ctx.globalAlpha=intensity;
@@ -104,9 +108,13 @@ function mount(svg,level){
       let u=clamp(x/1038),amp=(1.2+36*bad**1.4)*Math.sin(Math.PI*u)**.75;
       return (+x+.22*amp*Math.sin(2*t-4.1*u+.9)).toFixed(2)+','+(+y+amp*(.76*Math.sin(2*t-3.8*u)+.24*Math.sin(4*t+2.2*u))).toFixed(2);
     }));
-    let px=level>=8?-90+1380*q:level>=4?-70+(700+65*level)*(q-.095*bad*Math.sin(t)):60+(130+85*level)*smooth(q)-26*bad*Math.sin(2*t);
-    set(plane,px,145+(2+27*bad**1.35)*Math.sin(2*t+.2)+10*bad*Math.sin(5*t),(.8+15*bad**1.5)*Math.sin(2*t+.5)+4*bad*Math.sin(4*t),level>=8?1:fade);
-    set(boat,755+(420*good**1.4+45)*(q-.085*bad*Math.sin(t))+15*bad*Math.sin(3*t),486+(2+23*bad**1.3)*Math.sin(2*t+1.1)+h*4*Math.sin(phase), (1+17*bad**1.4)*Math.sin(2*t+.4)+h*3*Math.sin(phase+.7),fade);
+    paintDeck?.();
+    const flight=ms/5760,run=Math.floor(flight);
+    const appears=Math.floor((run+1)*(1-cancel)+.99999)>Math.floor(run*(1-cancel)+.99999);
+    const px=-90+1380*(q-.07*air*Math.sin(t));
+    set(plane,px,145+(2+27*air**1.35)*Math.sin(2*t+.2)+10*air*Math.sin(5*t),(.8+15*air**1.5)*Math.sin(2*t+.5)+4*air*Math.sin(4*t),appears?1:0);
+    const sea=clamp(h/5+.2*Math.max(0,1-(v.short??mix('period'))/8)*Math.min(1,h/2));
+    set(boat,755+(420*(1-sea)**1.4+45)*(q-.085*sea*Math.sin(t))+15*sea*Math.sin(3*t),486+(2+31*sea)*Math.sin(phase)+5*sea*Math.sin(phase*2), (1+25*sea)*Math.sin(phase+.7),fade);
   }
   frame(performance.now());host.replaceChildren(svg);host.parentElement.classList.add("layered");scene={level,frame};
 }
@@ -136,7 +144,8 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   intensity=value/100;
   const builtIn=src.startsWith('/assets/bridge-');
   const sky=window.windLayer?.set(builtIn?(s.config.sky??65):0);
-  if(!builtIn||(!value&&!sky))return reset(!builtIn?'自訂圖像 · 未套用海面':'原始 GIF');
+  const hasDeck=s.config.deck??72;
+  if(!builtIn||(!value&&!sky&&!hasDeck))return reset(!builtIn?'自訂圖像 · 未套用海面':'原始 GIF');
   if(loaded&&!manual&&(!feed||feed.hour*1000<Date.now()-3600000)){
     if(!offline&&Date.now()>nextTry){
       nextTry=Date.now()+600000;
@@ -146,7 +155,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   }
   const age=Date.now()/1000-feed?.hour;
   const plain=!value||(!manual&&(!feed?.cells||age>21600||age< -600));
-  if(plain&&!sky)return reset('海象預報待更新 · 播放原始 GIF');
+  if(plain&&!sky&&!hasDeck)return reset('海象預報待更新 · 播放原始 GIF');
   if(plain){
     intensity=0;
     if(stamp!=='plain'){stamp='plain';prior=null;map={tile:document.createElement('canvas'),h:0,dir:0,period:6}}
@@ -157,7 +166,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   let msg=manual?'C 模式 · 本機海象圖試映（示意動態）':'C 模式 · 臺澎海域 '+(age>=3600?'上次':'')+'預報 '+new Date(feed.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit;
   note(msg);
   }
-  host.style.opacity=alpha;
+  window.deckLayer?.label();host.style.opacity=alpha;
   const id=++pending;
   if(scene?.level===level)return;
   try{

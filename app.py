@@ -9,7 +9,7 @@ import marine,wind
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
-DEFAULT={'weights':{'cancel':35,'delay':25,'wind':20,'gust':10,'rain':10},'limits':{'wind':18,'gust':28,'rain':80},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'typhoon':False}}
+DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
 KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
 ADMIN=os.getenv('ADMIN_TOKEN','')
 
@@ -25,9 +25,12 @@ def number(x,lo,hi):
     return x
 
 def config_check(c):
+    if 'strait' not in c['weights']:
+        c={**c,'weights':{**dict.fromkeys(KEYS,0),**c['weights']},
+           'limits':{**DEFAULT['limits'],**c['limits']},'simulation':{**DEFAULT['simulation'],**c['simulation']}}
     w={k:number(c['weights'][k],0,100) for k in KEYS}
     if abs(sum(w.values())-100)>1e-6:raise ValueError('權重總和必須為 100')
-    lim={k:number(c['limits'][k],1,500) for k in ('wind','gust','rain')}
+    lim={k:number(c['limits'][k],1,500) for k in ('wind','gust','rain','strait','wave','short')}
     iv=number(c['interval'],300,1800)
     if iv!=int(iv):raise ValueError('更新秒數須為整數')
     mode=c['mode'];
@@ -35,21 +38,38 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    return {'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
+def forecasts():
+    fields={}
+    grid=wind.snapshot()['grid']
+    if grid:fields['strait']=round(sum(math.hypot(*p) for p in grid)/len(grid),2)
+    sea=marine.latest
+    if sea and 0<=time.time()-sea['hour']<21600:
+        cells=[x for x in sea['cells'] if x]
+        if cells:
+            fields.update(wave=round(sum(x[0] for x in cells)/len(cells),2),
+                          short=round(sum(x[2] for x in cells)/len(cells),2))
+    return fields
+
 def compute(v,c):
-    try:
-        vals={k:number(v[k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
-    except (KeyError,ValueError,TypeError):return None
-    losses={k:round(c['weights'][k]*min(1,vals[k]/(100 if k in ('cancel','delay') else c['limits'][k])),3) for k in KEYS}
-    raw=max(0,100-sum(losses.values()));s=raw
-    if vals['cancel']>=80:s=min(s,9)
-    elif vals['cancel']>=50:s=min(s,29)
-    if v.get('typhoon'):s=min(s,29)
-    score=math.floor(s+.5)
-    return {'score':score,'level':min(10,score//10+1),'losses':losses,'raw':round(raw,2),'cap_applied':s<raw}
+    weights=c['weights']
+    active=[k for k in KEYS if v.get(k) is not None]
+    total=sum(weights[k] for k in active)
+    if not total:return None
+    losses={}
+    for k in active:
+        limit=c['limits'].get(k,100)
+        ratio=min(1,max(0,v[k]/limit))
+        if k=='short':
+            ratio=(1-ratio)*min(1,v.get('wave',0)/2)
+        losses[k]=round(weights[k]*ratio*100/total,3)
+    raw=max(0,100-sum(losses.values()))
+    score=min(9,math.floor(raw+.5)) if v.get('typhoon') else max(10,math.floor(raw+.5))
+    return {'score':score,'level':min(10,score//10+1),'losses':losses,'raw':round(raw,2),
+            'cap_applied':score!=math.floor(raw+.5),'active_weight':total}
 
 def nowstr():return datetime.now(TZ).isoformat(timespec='seconds')
 
@@ -58,6 +78,9 @@ def state():
         c=json.loads(json.dumps(CONFIG)); snap=SNAP; last=LAST; history=list(HISTORY); updating=UPDATING
         images={str(i):f'/art/{i}?v={int(p.stat().st_mtime_ns)}' for i in range(1,11) if (p:=DATA/f'bridge-{i}.img').exists()}
     current=None; last_info=None
+    if snap:
+        values={k:v for k,v in snap['values'].items() if k not in ('strait','wave','short')}
+        snap={**snap,'values':{**values,**forecasts()}}
     if snap and snap.get('ok'):
         try:
             age=(datetime.now(TZ)-datetime.fromisoformat(snap['fetched_at'])).total_seconds()
@@ -76,6 +99,7 @@ def collector():
         with LOCK:UPDATING=True
         try: result=build_live()
         except Exception as e:result={'ok':False,'values':{},'errors':['資料擷取例外：'+type(e).__name__]}
+        result['values'].update(forecasts())
         result['fetched_at']=nowstr()
         with LOCK:
             SNAP=result
@@ -101,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path
         if path=='/api/wind':return self.js(200,wind.snapshot())
+        if path=='/deck.js':return self.send(200,(ROOT/'deck.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/wind.js':return self.send(200,(ROOT/'wind.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/state':return self.js(200,state())

@@ -43,12 +43,12 @@ def flight_stats(raw,arrival,now):
         if len(row)<(9 if arrival else 7):continue
         if not any(re.search(r'(?<![A-Z])'+code+r'(?![A-Z])',row[2],re.I) for code in MAINLAND):continue
         if not re.search(r'\d',row[1]):continue
-        matched+=1
+        
         scheduled=minutes(row[6 if arrival else 4]);actual=minutes(row[7 if arrival else 5]);remark=row[8 if arrival else 6].lower()
         if scheduled is None:raise ValueError('航班表定時間欄位缺漏或版型改變')
         key=(row[0],row[1],row[2],scheduled)
         if key in keys:continue
-        keys.add(key)
+        keys.add(key);matched+=1
         canceled=bool(re.search(r'取消|cancel',remark));delayed=bool(re.search(r'延誤|延遲|delay',remark));finished=bool(re.search(r'已到|已飛|arrived|departed',remark))
         # Include past-due flights, completed flights, and announced cancellations; future delay alone not counted.
         if scheduled>now and not (canceled or finished):continue
@@ -109,11 +109,17 @@ def build_live():
             total={k:sum(f[k] for f in flights) for k in ('matched','eligible','cancel','delay','unknown')};e=total['eligible'];c=total['cancel'];d=total['delay'];u=total['unknown'];known=e-u
             res['flights']={'arrival':flights[0],'departure':flights[1],'total':total,'coverage':round(100*known/e,1) if e else None}
             res['flight_message']=f"航空站：到站 {flights[0]['eligible']}／離站 {flights[1]['eligible']} 班納入；取消 {c}，延誤 {d}，未知 {u}。"
-            if known and known/e>=.8:
-                res['values'].update(cancel=round(c/known*100,2),delay=round(d/known*100,2))
-            else:res['errors'].append('尚無應執行航班或已知狀態覆蓋率低於80%；暫不計算交通指數。')
+            daily=total['matched']
+            operated=known-c
+            res['flight_message']+=f" 全天去重 {daily} 班，已知未取消 {operated} 班。"
+            res['values']['cancel']=round(c/daily*100,2)
+            if operated and operated/(operated+u)>=.8:
+                res['values']['delay']=round(d/operated*100,2)
+            else:
+                res['flight_message']+=" 延誤樣本不足，暫不列入。"
         else:res['flight_message']='航空站：至少一個方向未取得。'
         try:
             w,stamp=futures[2].result();res['values'].update(w);res['weather_message']='氣象署澎湖站：觀測 '+stamp;res['weather_observed_at']=stamp
         except Exception as e:res['weather_message']='氣象署：未取得有效觀測。';res['errors'].append(str(e))
-    res['ok']=all(k in res['values'] for k in ('cancel','delay','wind','gust','rain')) and not res['errors'];return res
+    res['ok']=all(k in res['values'] for k in ('cancel','wind','gust','rain')) and not res['errors'];return res
+
