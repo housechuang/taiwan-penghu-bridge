@@ -75,16 +75,26 @@ def camera(i,entries):
             return
         except Exception as e:print('Road frame failed',urlsplit(url).hostname,type(e).__name__,str(e)[:60],flush=True)
 
+def airport(i):
+    number,title=[('20100','國道2號 1K 大園交流道'),('20190','國道2號 1K+904'),('92010','國道2甲 1K+018')][i]
+    try:
+        data=fetch('https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera='+number,True)
+        cams[i+3]=(int(time.time()),title,data)
+        print('Road airport',title,len(data),flush=True)
+    except Exception as e:print('Road airport failed',str(e)[:90],flush=True)
+
 def run():
-    entries=[];last=0
+    entries=[];last=0;retry=0
     with ThreadPoolExecutor(max_workers=3) as pool:
         while True:
             try:
-                if time.time()-last>86400:
+                list(pool.map(airport,range(3)))
+                if time.time()-last>86400 and time.time()>retry:
+                    retry=time.time()+1800
                     entries=catalog();last=time.time()
-                list(pool.map(lambda i:camera(i,entries),range(len(targets))))
+                if entries:list(pool.map(lambda i:camera(i,entries),range(2)))
             except Exception as e:print('Road source',str(e)[:90],flush=True)
-            time.sleep(90 if entries else 600)
+            time.sleep(90)
 
 def satellite():
     while True:
