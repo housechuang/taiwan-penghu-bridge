@@ -85,6 +85,7 @@ def collector():
         WAKE.wait(interval);WAKE.clear()
 
 def image_type(b):
+    if b.startswith((b'GIF87a',b'GIF89a')):return 'image/gif'
     if b.startswith(b'\x89PNG\r\n\x1a\n'):return 'image/png'
     if b.startswith(b'\xff\xd8\xff'):return 'image/jpeg'
     if b[:4]==b'RIFF' and b[8:12]==b'WEBP':return 'image/webp'
@@ -101,6 +102,12 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/state':return self.js(200,state())
         if path=='/health':return self.js(200,{'ok':True})
         if path in ('/','/index.html','/monitor','/admin','/exhibit'):return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+        m_asset=re.fullmatch(r'/assets/bridge-(0[1-9]|10)(\.gif|-poster\.png)',path)
+        if m_asset:
+            p=ROOT/path.lstrip('/')
+            if p.exists():return self.send(200,p.read_bytes(),'image/gif' if m_asset[2]=='.gif' else 'image/png','public, max-age=86400')
+            p=ROOT/'assets'/f'bridge-{m_asset[1]}.svg'
+            if p.exists():return self.send(200,p.read_bytes(),'image/svg+xml','no-cache')
         if re.fullmatch(r'/assets/bridge-\d\d\.svg',path):
             p=ROOT/path.lstrip('/')
             if p.exists():return self.send(200,p.read_bytes(),'image/svg+xml','public, max-age=86400')
@@ -137,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not b:p.unlink(missing_ok=True)
                     elif image_type(b):
                         tmp=p.with_suffix('.tmp');tmp.write_bytes(b);tmp.replace(p)
-                    else:raise ValueError('僅接受 PNG、JPEG、WebP')
+                    else:raise ValueError('僅接受 PNG、JPEG、WebP、GIF')
                 return self.js(200,{'ok':True})
             return self.js(404,{'error':'找不到功能'})
         except (ValueError,TypeError,KeyError,UnicodeDecodeError) as e:return self.js(400,{'error':str(e)[:160]})
