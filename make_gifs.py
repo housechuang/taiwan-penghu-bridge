@@ -4,13 +4,13 @@ from io import BytesIO
 import math,re
 import xml.etree.ElementTree as ET
 import cairosvg
-from PIL import Image,ImageEnhance
+from PIL import Image,ImageEnhance,ImageChops
 
 ROOT=Path(__file__).resolve().parent
 ASSETS=ROOT/'assets'
 WIDTH,HEIGHT=960,540
-N=16
-DURATION=150
+N=24
+DURATION=125
 ET.register_namespace('', 'http://www.w3.org/2000/svg')
 
 def render(level):
@@ -32,15 +32,17 @@ def render(level):
         t=2*math.pi*i/N
         for p,x,y in waves:
             phase=x*.009+y*.016
-            dx=(2+8*strength)*math.sin(t+phase);dy=(.6+2.5*strength)*math.cos(t+phase)
+            dx=(14+30*strength)*math.sin(t+phase);dy=(2.5+8*strength)*math.cos(t+phase)
             p.set('transform',f'translate({dx:.2f} {dy:.2f})')
+            p.set('opacity',f'{.32+.12*strength+.11*math.sin(t+phase):.3f}')
         for p,x,y in clouds:
-            p.set('transform',f'translate({(2+9*strength)*math.sin(t+x*.005):.2f} 0)')
+            p.set('transform',f'translate({(24+40*strength)*math.sin(t+x*.005):.2f} {3*math.sin(t+x*.005):.2f})')
+            p.set('opacity',f'{.40+.10*math.sin(t+x*.005):.3f}')
         for p,x,y in rain:
             phase=(i/N+(x*.013+y*.007))%1
-            distance=26+18*strength
+            distance=90+65*strength
             p.set('transform',f'translate({-phase*distance*.46:.2f} {phase*distance:.2f})')
-            p.set('opacity',f'{(.18+.24*strength)*math.sin(math.pi*phase):.3f}')
+            p.set('opacity',f'{(.38+.32*strength)*math.sin(math.pi*phase):.3f}')
         raw=cairosvg.svg2png(bytestring=ET.tostring(root),output_width=WIDTH,output_height=HEIGHT)
         im=Image.open(BytesIO(raw)).convert('RGB')
         im=ImageEnhance.Color(im).enhance(sat)
@@ -52,7 +54,10 @@ def render(level):
     encoded[0].save(target,save_all=True,append_images=encoded[1:],duration=DURATION,loop=0,optimize=True,disposal=1)
     frames[0].save(ASSETS/f'bridge-{level:02d}-poster.png',optimize=True)
     with Image.open(target) as gif:
-        assert gif.n_frames>=2 and gif.info.get('loop')==0
+        assert gif.n_frames==N and gif.info.get('loop')==0, f'{target.name}: incomplete animation'
+        first=gif.convert('RGB');gif.seek(N//4)
+        diff=ImageChops.difference(first,gif.convert('RGB'))
+        assert diff.getbbox() is not None, f'{target.name}: static frames'
     print(f'{target.name} {target.stat().st_size:,} bytes; waves={len(waves)} clouds={len(clouds)} rain={len(rain)}',flush=True)
 
 if __name__=='__main__':
