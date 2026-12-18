@@ -5,6 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
+import marine
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
@@ -34,7 +35,7 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    return {'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
@@ -67,7 +68,7 @@ def state():
         last_info={'fetched_at':last['fetched_at'],'result':compute({**last['values'],'typhoon':c['typhoon']},c)}
     if c['mode']=='sim':result=compute(c['simulation'],c);status='sim';values=c['simulation']
     else:result=current;status='live' if current is not None else 'unavailable';values={**(snap or {}).get('values',{}),'typhoon':c['typhoon']}
-    return {'server_time':nowstr(),'config':c,'snapshot':snap,'last_valid':last_info,'result':result,'status':status,'values':values,'images':images,'history':history,'updating':updating,'admin_enabled':bool(ADMIN),'storage_note':'檔案儲存於伺服器 DATA_DIR；免費暫存主機重啟可能清除設定。'}
+    return {'marine':marine.latest,'server_time':nowstr(),'config':c,'snapshot':snap,'last_valid':last_info,'result':result,'status':status,'values':values,'images':images,'history':history,'updating':updating,'admin_enabled':bool(ADMIN),'storage_note':'檔案儲存於伺服器 DATA_DIR；免費暫存主機重啟可能清除設定。'}
 
 def collector():
     global SNAP,LAST,UPDATING
@@ -99,6 +100,7 @@ class Handler(BaseHTTPRequestHandler):
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/state':return self.js(200,state())
         if path=='/health':return self.js(200,{'ok':True})
         if path in ('/','/index.html','/monitor','/admin','/exhibit'):return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
@@ -151,7 +153,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    threading.Thread(target=marine.collect,daemon=True).start()
     threading.Thread(target=collector,daemon=True).start()
     port=int(os.getenv('PORT','8765'));host=os.getenv('HOST','0.0.0.0')
     print(f'Bridge V2 listening {host}:{port}',flush=True)
     ThreadingHTTPServer((host,port),Handler).serve_forever()
+
