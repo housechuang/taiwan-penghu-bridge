@@ -1,0 +1,150 @@
+"""Taiwan–Penghu Connectivity Index / V2. Python 3.10+, standard library only."""
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from datetime import datetime
+from urllib.parse import urlsplit
+from collections import deque
+import os,json,threading,time,hmac,math,re,base64
+from sources import build_live,TZ
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
+DEFAULT={'weights':{'cancel':35,'delay':25,'wind':20,'gust':10,'rain':10},'limits':{'wind':18,'gust':28,'rain':80},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'typhoon':False}}
+KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
+ADMIN=os.getenv('ADMIN_TOKEN','')
+
+def read_json(p,default):
+    try:return json.loads(p.read_text(encoding='utf-8'))
+    except (OSError,ValueError):return default
+
+def write_json(p,obj):
+    tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(obj,ensure_ascii=False),encoding='utf-8');tmp.replace(p)
+
+def number(x,lo,hi):
+    if isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or not lo<=x<=hi:raise ValueError('數值超出範圍')
+    return x
+
+def config_check(c):
+    w={k:number(c['weights'][k],0,100) for k in KEYS}
+    if abs(sum(w.values())-100)>1e-6:raise ValueError('權重總和必須為 100')
+    lim={k:number(c['limits'][k],1,500) for k in ('wind','gust','rain')}
+    iv=number(c['interval'],300,1800)
+    if iv!=int(iv):raise ValueError('更新秒數須為整數')
+    mode=c['mode'];
+    if mode not in ('live','sim'):raise ValueError('模式錯誤')
+    sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
+    if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
+    sim['typhoon']=c['simulation']['typhoon']
+    return {'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
+except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
+
+def compute(v,c):
+    try:
+        vals={k:number(v[k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
+    except (KeyError,ValueError,TypeError):return None
+    losses={k:round(c['weights'][k]*min(1,vals[k]/(100 if k in ('cancel','delay') else c['limits'][k])),3) for k in KEYS}
+    raw=max(0,100-sum(losses.values()));s=raw
+    if vals['cancel']>=80:s=min(s,9)
+    elif vals['cancel']>=50:s=min(s,29)
+    if v.get('typhoon'):s=min(s,29)
+    score=math.floor(s+.5)
+    return {'score':score,'level':min(10,score//10+1),'losses':losses,'raw':round(raw,2),'cap_applied':s<raw}
+
+def nowstr():return datetime.now(TZ).isoformat(timespec='seconds')
+
+def state():
+    with LOCK:
+        c=json.loads(json.dumps(CONFIG)); snap=SNAP; last=LAST; history=list(HISTORY); updating=UPDATING
+        images={str(i):f'/art/{i}?v={int(p.stat().st_mtime_ns)}' for i in range(1,11) if (p:=DATA/f'bridge-{i}.img').exists()}
+    current=None; last_info=None
+    if snap and snap.get('ok'):
+        try:
+            age=(datetime.now(TZ)-datetime.fromisoformat(snap['fetched_at'])).total_seconds()
+            if 0<=age<=max(900,2*c['interval']) and snap['fetched_at'][:10]==nowstr()[:10]:
+                current=compute({**snap['values'],'typhoon':c['typhoon']},c)
+        except (KeyError,ValueError,TypeError):pass
+    if last:
+        last_info={'fetched_at':last['fetched_at'],'result':compute({**last['values'],'typhoon':c['typhoon']},c)}
+    if c['mode']=='sim':result=compute(c['simulation'],c);status='sim';values=c['simulation']
+    else:result=current;status='live' if current is not None else 'unavailable';values={**(snap or {}).get('values',{}),'typhoon':c['typhoon']}
+    return {'server_time':nowstr(),'config':c,'snapshot':snap,'last_valid':last_info,'result':result,'status':status,'values':values,'images':images,'history':history,'updating':updating,'admin_enabled':bool(ADMIN),'storage_note':'檔案儲存於伺服器 DATA_DIR；免費暫存主機重啟可能清除設定。'}
+
+def collector():
+    global SNAP,LAST,UPDATING
+    while True:
+        with LOCK:UPDATING=True
+        try: result=build_live()
+        except Exception as e:result={'ok':False,'values':{},'errors':['資料擷取例外：'+type(e).__name__]}
+        result['fetched_at']=nowstr()
+        with LOCK:
+            SNAP=result
+            if result.get('ok'):LAST=result
+            r=compute({**result.get('values',{}),'typhoon':CONFIG['typhoon']},CONFIG) if result.get('ok') else None
+            HISTORY.append({'time':result['fetched_at'],'ok':bool(r),'score':r['score'] if r else None,'errors':result.get('errors',[])})
+            UPDATING=False; interval=CONFIG['interval']
+        WAKE.wait(interval);WAKE.clear()
+
+def image_type(b):
+    if b.startswith(b'\x89PNG\r\n\x1a\n'):return 'image/png'
+    if b.startswith(b'\xff\xd8\xff'):return 'image/jpeg'
+    if b[:4]==b'RIFF' and b[8:12]==b'WEBP':return 'image/webp'
+    return None
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self,code,body,typ='application/json; charset=utf-8',cache='no-store'):
+        self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','SAMEORIGIN');self.end_headers()
+        try:self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):pass
+    def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
+    def do_GET(self):
+        path=urlsplit(self.path).path
+        if path=='/api/state':return self.js(200,state())
+        if path=='/health':return self.js(200,{'ok':True})
+        if path in ('/','/index.html','/monitor','/admin','/exhibit'):return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+        if re.fullmatch(r'/assets/bridge-\d\d\.svg',path):
+            p=ROOT/path.lstrip('/')
+            if p.exists():return self.send(200,p.read_bytes(),'image/svg+xml','public, max-age=86400')
+        m=re.fullmatch(r'/art/([1-9]|10)',path)
+        if m:
+            p=DATA/f'bridge-{m[1]}.img'
+            if p.exists():
+                b=p.read_bytes();typ=image_type(b)
+                if typ:return self.send(200,b,typ)
+        return self.js(404,{'error':'找不到頁面'})
+    def auth(self):return bool(ADMIN) and hmac.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+ADMIN).encode())
+    def body(self,maxlen):
+        n=int(self.headers.get('Content-Length','0'))
+        if not 0<=n<=maxlen:raise ValueError('檔案或請求過大')
+        return self.rfile.read(n)
+    def do_POST(self):
+        global CONFIG
+        path=urlsplit(self.path).path
+        if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
+        try:
+            if path=='/api/config':
+                c=config_check(json.loads(self.body(32768)))
+                with LOCK:write_json(DATA/'config.json',c);CONFIG=c
+                return self.js(200,{'ok':True})
+            if path=='/api/refresh':
+                with LOCK:
+                    if UPDATING:return self.js(200,{'ok':True,'message':'資料擷取進行中'})
+                    if SNAP and (datetime.now(TZ)-datetime.fromisoformat(SNAP['fetched_at'])).total_seconds()<60:return self.js(429,{'error':'請至少間隔 60 秒再擷取'})
+                WAKE.set();return self.js(202,{'ok':True,'message':'已排入擷取'})
+            m=re.fullmatch(r'/api/art/([1-9]|10)',path)
+            if m:
+                b=self.body(8*1024*1024);p=DATA/f'bridge-{m[1]}.img'
+                with LOCK:
+                    if not b:p.unlink(missing_ok=True)
+                    elif image_type(b):
+                        tmp=p.with_suffix('.tmp');tmp.write_bytes(b);tmp.replace(p)
+                    else:raise ValueError('僅接受 PNG、JPEG、WebP')
+                return self.js(200,{'ok':True})
+            return self.js(404,{'error':'找不到功能'})
+        except (ValueError,TypeError,KeyError,UnicodeDecodeError) as e:return self.js(400,{'error':str(e)[:160]})
+        except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
+
+if __name__=='__main__':
+    threading.Thread(target=collector,daemon=True).start()
+    port=int(os.getenv('PORT','8765'));host=os.getenv('HOST','0.0.0.0')
+    print(f'Bridge V2 listening {host}:{port}',flush=True)
+    ThreadingHTTPServer((host,port),Handler).serve_forever()

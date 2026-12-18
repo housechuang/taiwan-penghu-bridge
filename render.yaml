@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: taiwan-penghu-bridge
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile app.py sources.py
+    startCommand: python app.py
+    healthCheckPath: /health
+    envVars:
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: CWA_API_KEY
+        sync: false
