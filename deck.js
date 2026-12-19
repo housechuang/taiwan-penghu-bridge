@@ -75,7 +75,7 @@ function label(){
  const down=names.map((_,i)=>i).filter(i=>!ready.includes(i));
  frames=frames.filter(f=>enabled&&!paused&&t-f.birth<48000&&(f.down?down.includes(f.i):valid(f,t)&&all.includes(f.owner)&&valid(f.owner,t)));
  if(enabled&&!paused&&(!frames.length||t-since>=3000)){
-   if(!ready.length||(rotate&&down.length&&liveCount>=3)){
+   if(!ready.length||(rotate&&down.length&&liveCount>=Math.min(3,ready.length))){
      offlineIndex=rotate?(down.find(i=>i>offlineIndex)??down[0]):down[0];
      frames.unshift({down:true,i:offlineIndex,place:names[offlineIndex],birth:t});
      liveCount=0;
