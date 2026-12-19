@@ -34,3 +34,74 @@ def satellite():
 def manifest():
     now=int(time.time())
     return {'now':now,'clouds':sorted(t for t in clouds if now-t<10800)}
+
+# Keep only the latest changed frame per public freeway camera.
+from concurrent.futures import ThreadPoolExecutor
+from xml.etree import ElementTree as ET
+from urllib.parse import urlsplit
+import gzip,io
+from PIL import Image
+CATALOG='https://tisvcloud.freeway.gov.tw/history/motc20/CCTV.xml'
+targets=[('高雄小港機場周邊',22.578,120.35),('臺北松山機場周邊',25.07,121.55),('臺中機場周邊',24.265,120.62),('嘉義布袋港周邊',23.377,120.15),('桃園機場周邊',25.07,121.23)]
+shots={}
+def road_catalog():
+    b=fetch(CATALOG)
+    if b.startswith(b'\x1f\x8b'):b=gzip.decompress(b)
+    cams=[]
+    for row in ET.fromstring(b).iter():
+        if row.tag.split('}')[-1]!='CCTV':continue
+        d={n.tag.split('}')[-1]:n.text for n in row.iter()}
+        url=d.get('VideoStreamURL') or ''
+        u=urlsplit(url)
+        if not re.fullmatch(r'cctv[a-z0-9]*\.freeway\.gov\.tw',u.hostname or ''):continue
+        try:lat,lon=float(d['PositionLat']),float(d['PositionLon'])
+        except (ValueError,KeyError,TypeError):continue
+        cams.append((lat,lon,d.get('LocationDescription') or d.get('CCTVID'),url))
+    if not cams:raise ValueError('no cameras')
+    return [sorted((dist,str(n),url) for y,x,n,url in cams
+        if (dist:=((lat-y)**2+(.91*(lon-x))**2)**.5*111)<9)[:4] for _,lat,lon in targets]
+
+def read_frame(url):
+    req=Request(url,headers={'User-Agent':'TaiwanPenghuBridge/2.10','Cache-Control':'no-cache'})
+    with urlopen(req,timeout=6) as r:
+        if int(r.headers.get('Age','0'))>30:raise ValueError('stale')
+        buf=bytearray();deadline=time.monotonic()+7
+        while len(buf)<2000000 and time.monotonic()<deadline:
+            chunk=r.read1(16384)
+            if not chunk:break
+            buf.extend(chunk)
+            start=buf.find(b'\xff\xd8')
+            end=buf.find(b'\xff\xd9',max(0,start))
+            if start>=0 and end>start:
+                with Image.open(io.BytesIO(buf[start:end+2])) as im:
+                    im.thumbnail((960,540))
+                    out=io.BytesIO();im.convert('RGB').save(out,'JPEG',quality=85)
+                    return out.getvalue()
+    raise ValueError('no frame')
+
+def collect_road(item):
+    i,options=item
+    for dist,name,url in options[:2]:
+        try:
+            frame=read_frame(url)
+            old=shots.get(i)
+            if not old or old[2]!=frame:
+                shots[i]=(int(time.time()),name,frame)
+            return
+        except Exception as e:print('Road',i,type(e).__name__,str(e)[:60],flush=True)
+def roads():
+    options=None;refresh=0
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        while True:
+            try:
+                if time.time()>refresh:
+                    options=road_catalog();refresh=time.time()+86400
+                    print('Road candidates',[len(x) for x in options],flush=True)
+                list(pool.map(collect_road,enumerate(options)))
+                print('Fresh roads',[i for i,v in shots.copy().items() if time.time()-v[0]<60],flush=True)
+            except Exception as e:
+                print('Road sources',type(e).__name__,str(e)[:80],flush=True)
+                time.sleep(90)
+            time.sleep(15)
+def current_roads():
+    return [{'i':i,'place':targets[i][0],'time':stamp,'name':name} for i,(stamp,name,_) in shots.copy().items() if time.time()-stamp<60]

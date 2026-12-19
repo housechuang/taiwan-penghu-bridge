@@ -1,153 +1,159 @@
 (()=>{
-const places=[
- ['澎湖機場候補櫃檯','zuJ3BwVA_9U','澎湖航空站'],
- ['南海遊客中心碼頭','EhS2ixdDXSY','澎湖國家風景區管理處'],
- ['七美南滬港','CAZ-CbzrIs0','澎湖國家風景區管理處'],
- ['奎壁山摩西分海','YNCc2Xb3Ahk','澎湖國家風景區管理處'],
- ['馬公觀音亭海灣','AFhDLutdwAc','國家海洋研究院']
-];
-const box=$('liveBox'),normal=places.map(p=>p[1]),status=places.map(()=> '待連線');
-const clock=()=>new Date(Date.now()+28800000).toISOString().slice(0,19).replace('T',' ');
-let index=0,session=null,caption,root,retry=0,apiTime=0;
-const active=()=>root?.isConnected&&!!(s.config.deck??72)&&!document.hidden&&!$('exhibit').classList.contains('hidden');
+const names=['澎湖機場候補櫃檯','南海遊客中心碼頭','七美南滬港','奎壁山摩西分海','馬公觀音亭海灣'];
+const extras=new Map();
+const slots=names.map(()=>null);
+const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
+let index=-1,since=0,caption,pending=null;
+const valid=(slot,t)=>!!slot?.image&&t-slot.at<60000&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
 function label(){
- const live=session?.live,enabled=s.config.deck??72;
- const [name,id,source]=places[index];
- const detail=live?(session.stamp?'來源更新　'+new Date(session.stamp+28800000).toISOString().slice(0,19).replace('T',' ')+' 臺灣':'直播中　臺灣時間 '+clock()):status[index];
+ const t=Date.now(),enabled=s.config.deck??72;
+ const all=slots.concat($('roadExtras').checked?[...extras.values()]:[]);
+ const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
+ if(!ready.includes(index)||((s.config.roads??1)&&t-since>=3000)){
+   index=ready.find(i=>i>index)??ready[0]??-1;since=t;
+ }
+ const slot=all[index];
+ const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)?'等待新截圖':'尚未設定快照來源'):slot.road?'高速公路局 · '+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
+ text('deckNote',msg);text('deckCredit',msg);
  if(caption){
-   caption.style.display=enabled?'':'none';
-   caption.firstChild.textContent=String(index+1).padStart(2,'0')+'  /  05　'+name;
-   caption.lastChild.textContent=detail;
+   caption.style.display=enabled&&slot?'':'none';
+   caption.firstChild.textContent=slot?(slot.place||names[index]):'';
+   caption.lastChild.textContent=slot?'截取 '+localTime(slot.at)+'（臺灣）':'';
  }
- box.style.opacity=live?Math.min(1,enabled/85):0;
- box.style.pointerEvents=live?'auto':'none';
- const direct=id.startsWith('https://');
- const credit=enabled?(direct?new URL(id).hostname+' · ':source+' · YouTube · ')+(live?'直播可能有延遲':detail):'橋面直播已關閉';
- text('deckCredit',credit);text('deckNote',credit);
- text('roadStatus',places.map(([n],i)=>n+' '+status[i]).join('　'));
- const url=direct?id:'https://www.youtube.com/watch?v='+id;
- if($('rights').firstChild?.href!==url){
-   const link=document.createElement('a');link.textContent='開啟來源';link.href=url;link.target='_blank';link.rel='noopener';
-   $('rights').replaceChildren(link);
- }
+ text('roadStatus','臺灣端有效路況快照 '+[...extras.values()].filter(x=>valid(x,t)).length+' 處\n'+names.map((name,i)=>name+'　'+(ready.includes(i)?'已截取 '+localTime(slots[i].at).slice(11):slots[i]?.state||'未設定')).join('\n'));
 }
-function stop(){
- const old=session;session=null;box.style.opacity=0;
- if(old?.live)status[index]='待連線';
- old?.controller?.abort();if(old?.blob)URL.revokeObjectURL(old.blob);
- try{old?.player?.destroy()}catch{}
- box.replaceChildren();
+function dispose(slot){
+ if(!slot)return;
+ slot.dead=true;slot.controller?.abort();slot.track?.stop();
+ if(slot.video)slot.video.srcObject=null;
+ slot.image=null;
 }
-function skip(reason){
- stop();status[index]=reason;retry=Date.now()+1400;label();
-}
-async function snapshot(rec,url){
- rec.next=Date.now()+10000;
- rec.controller=new AbortController();
- const timer=setTimeout(()=>rec.controller.abort(),8500);
- let blob;
- try{
-   const res=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:rec.controller.signal});
-   const stamp=Date.parse(res.headers.get('Last-Modified'));
-   if(!res.ok||!Number.isFinite(stamp)||stamp>Date.now()+5000||Date.now()-stamp>60000)throw Error();
-   if(stamp===rec.stamp)return;
-   if(stamp<rec.stamp)throw Error();
-   const content=await res.blob();
-   if(!/^image\/(jpeg|webp|png)$/.test(content.type)||content.size>10000000)throw Error();
-   blob=URL.createObjectURL(content);
-   const img=new Image();img.src=blob;img.alt=places[index][0]+'即時快照';await img.decode();
-   if(session!==rec||Date.now()-stamp>60000)return;
-   if(rec.blob)URL.revokeObjectURL(rec.blob);
-   rec.blob=blob;blob=null;rec.stamp=stamp;
-   if(!rec.live)rec.show=Date.now();
-   rec.live=true;status[index]='即時快照';box.replaceChildren(img);label();
- }catch{if(session===rec)skip('無法驗證快照時間')}
- finally{clearTimeout(timer);if(blob)URL.revokeObjectURL(blob)}
-}
-function begin(i){
- stop();index=i;retry=0;
- if(!active())return;
- const [name,id]=places[i];
- const rec=session={started:Date.now(),live:false};
- status[i]='檢查直播訊號';label();
- if(id.startsWith('https://')){rec.direct=id;snapshot(rec,id);return}
- if(!window.YT?.Player){session=null;return}
- const frame=document.createElement('iframe');
- frame.title=name+'直播';frame.allow='autoplay; encrypted-media; picture-in-picture';
- frame.referrerPolicy='strict-origin-when-cross-origin';
- frame.src='https://www.youtube.com/embed/'+id+'?enablejsapi=1&mute=1&playsinline=1&rel=0&origin='+encodeURIComponent(location.origin);
- box.replaceChildren(frame);
- rec.player=new YT.Player(frame,{events:{
-  onReady:e=>{if(session===rec){e.target.mute();e.target.playVideo()}},
-  onError:e=>{if(session===rec)skip([101,150].includes(e.data)?'來源未允許嵌入':'直播無法使用（'+e.data+'）')},
-  onStateChange:e=>{if(session===rec&&e.data===0)skip('直播已結束')},
-  onAutoplayBlocked:()=>{if(session===rec)skip('瀏覽器未允許自動播放')}
- }});
-}
-function tick(){
- const t=Date.now();
- if(!active()){if(session){stop();label()}return}
- if(!session&&retry&&t>=retry){index=(index+1)%5;retry=0}
- if(session?.direct){
-   if(session.live&&t-session.stamp>60000)return skip('快照已過期');
-   if(session.live&&t-session.show>=20000&&(s.config.roads??1))return begin((index+1)%5);
-   if(t>=session.next)snapshot(session,session.direct);
-   return;
- }
- if(!session&&t>=retry&&places[index][1].startsWith('https://'))return begin(index);
- if(!window.YT?.Player){
-   if(t-apiTime>60000){
-     apiTime=t;
-     const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';
-     script.referrerPolicy='strict-origin-when-cross-origin';document.head.append(script);
-   }
-   if(!retry&&t-apiTime>12000)return skip('直播服務暫時無法連線');if(!retry)status[index]='連接直播服務中';label();return;
- }
- const rec=session;
- if(!rec){if(t>=retry)begin(retry?(index+1)%5:index);return}
- const p=rec.player;
- if(!rec.live&&t-rec.started>18000)return skip('未確認即時訊號');
- if(p?.getPlayerState?.()!==1){
-   if(rec.live)return skip('訊號中斷');
-   return;
- }
- // A live event has a growing duration. A playing recording only advances its playhead.
- const end=p.getDuration(),pos=p.getCurrentTime();
- const near=end>0&&pos>0&&Math.abs(end-pos)<60;
- if(!near){
-   if(rec.live||end-pos>90)return skip('未在直播端點');
-   return;
- }
- if(!Number.isFinite(end)||!Number.isFinite(pos))return skip('無直播時間資訊');
- if(!rec.first){rec.first={end,pos,t};rec.progress=t;rec.growth=t}
- if(pos>rec.pos+.05)rec.progress=t;
- if(end>rec.end+.05)rec.growth=t;
- rec.pos=pos;rec.end=end;
- if(t-rec.progress>3000||t-rec.growth>12000)return skip('訊號停滯');
- if(!rec.live&&end-rec.first.end>.5&&pos-rec.first.pos>.5&&t-rec.first.t>=1000){
-   rec.live=true;rec.show=t;status[index]='直播中';
- }
- if(rec.live&&t-rec.show>=20000&&(s.config.roads??1))return begin((index+1)%5);
+function replace(i,slot){
+ dispose(slots[i]);slots[i]=slot;
+ if(slot){slot.next=0;slot.state='等待第一張截圖'}
  label();
 }
-places.forEach(([name],i)=>$('place').add(new Option(name,String(i))));
-$('addFeed').onclick=()=>{
+function frame(source,w,h){
+ const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;
+ const c=canvas.getContext('2d'),k=Math.max(1280/w,720/h);
+ c.drawImage(source,(1280-w*k)/2,(720-h*k)/2,w*k,h*k);
+ return canvas;
+}
+const probe=document.createElement('canvas');probe.width=160;probe.height=90;
+function update(slot,canvas,modified){
+ const ctx=probe.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(canvas,0,0,160,90);
+ const bytes=ctx.getImageData(0,0,160,90).data;
+ if(!bytes.some((v,i)=>i%4!==3&&v>20))throw Error('黑畫面');
+ if(slot.sample&&!bytes.some((v,i)=>v!==slot.sample[i])){
+   if(!valid(slot,Date.now()))slot.state='畫面未更新';
+   return;
+ }
+ slot.sample=bytes;slot.image=canvas;slot.modified=modified;slot.at=Date.now();slot.state='畫面已過期';
+}
+async function grab(slot){
+ slot.next=Date.now()+(slot.video?3000:10000);slot.busy=true;
+ let timer;
+ try{
+   if(slot.video){
+     const v=slot.video;
+     if(slot.track.muted||v.readyState<2||!v.videoWidth)throw Error('等待影像');
+     update(slot,frame(v,v.videoWidth,v.videoHeight));
+   }else{
+     const controller=slot.controller=new AbortController();
+     timer=setTimeout(()=>controller.abort(),8000);
+     const r=await fetch(slot.url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+     const modified=Date.parse(r.headers.get('Last-Modified'));
+     if(!r.ok||!Number.isFinite(modified)||modified>Date.now()+5000||Date.now()-modified>=60000||modified<slot.modified)throw Error('時間無效或已過期');
+     const data=await r.blob();
+     if(!/^image\/(jpeg|png|webp)$/.test(data.type)||data.size>10000000)throw Error('圖片格式錯誤');
+     const img=await createImageBitmap(data);
+     try{if(!slot.dead)update(slot,frame(img,img.width,img.height),modified)}finally{img.close()}
+   }
+ }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取或時間無效'}
+ finally{clearTimeout(timer);slot.busy=false;label()}
+}
+let nextRoad=0,busy=false;
+async function refreshRoads(){
+ busy=true;nextRoad=Date.now()+6000;
+ try{
+   const list=await (await fetch('/api/roads',{cache:'no-store',signal:AbortSignal.timeout(5000)})).json();
+   await Promise.allSettled(list.map(async row=>{
+     if(extras.get(row.i)?.at===row.time*1000)return;
+     const r=await fetch('/road/'+row.i+'/'+row.time+'.jpg',{signal:AbortSignal.timeout(6000)});
+     if(!r.ok)return;
+     const img=await createImageBitmap(await r.blob());
+     try{
+       if(!$('roadExtras').checked)return;
+       const slot={place:row.place,road:row.name};
+       update(slot,frame(img,img.width,img.height),row.time*1000);slot.at=row.time*1000;
+       extras.set(row.i,slot);
+     }finally{img.close()}
+   }));
+ }catch{}finally{busy=false;label()}
+}
+$('roadExtras').onchange=()=>{extras.clear();nextRoad=0;label()};
+function tick(){
+ if(!document.hidden&&(s.config.deck??72)){
+   if(!offline&&$('roadExtras').checked&&!busy&&Date.now()>=nextRoad)refreshRoads();
+   for(const slot of slots)if(slot&&!slot.busy&&Date.now()>=slot.next)grab(slot);
+ }
+ label();
+}
+function cancel(){
+ dispose(pending);pending=null;$('preview').replaceChildren();$('review').hidden=true;
+}
+$('addLocation').onclick=()=>{
+ const name=$('extraPlace').value.trim();
+ if(!name)return text('deckStatus','請先填寫地點名稱。');
+ let i=names.indexOf(name);
+ if(i<0){i=names.length;names.push(name);slots.push(null);$('place').add(new Option(name,String(i)))}
+ $('place').value=String(i);$('place').onchange();$('extraPlace').value='';label();
+ text('deckStatus','已選擇 '+name+'，請分享來源分頁或設定快照網址。');
+};
+names.forEach((name,i)=>$('place').add(new Option(name,String(i))));
+$('place').onchange=()=>{cancel();$('feedUrl').value=slots[+$('place').value]?.url||''};
+$('shareTab').onclick=async()=>{
+ cancel();
  const i=+$('place').value;
+ if(!navigator.mediaDevices?.getDisplayMedia)return text('deckStatus','請使用支援分頁分享的桌面版 Chrome 或 Edge。');
+ let stream;
+ try{
+   stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',frameRate:{ideal:2}},audio:false,selfBrowserSurface:'exclude',surfaceSwitching:'exclude',monitorTypeSurfaces:'exclude'});
+   const track=stream.getVideoTracks()[0];
+   if(track.getSettings().displaySurface!=='browser'||i!==+$('place').value)throw Error();
+   const video=document.createElement('video');video.srcObject=stream;video.muted=true;video.playsInline=true;
+   const slot=pending={track,video,i};
+   track.onended=()=>{if(pending===slot)cancel();if(slots[i]===slot)replace(i,null)};
+   track.onmute=()=>{slot.image=null;slot.state='分頁暫停';label()};
+   track.onunmute=()=>{slot.next=0};
+   await video.play();
+   if(pending!==slot)return;
+   $('preview').replaceChildren(video);$('review').hidden=false;
+   text('deckStatus','請核對 '+names[i]+' 的預覽，確認無私人資訊且可公開使用後再加入。');
+ }catch{
+   stream?.getTracks().forEach(t=>t.stop());cancel();text('deckStatus','尚未加入。請只選擇單一瀏覽器分頁。');
+ }
+};
+$('acceptTab').onclick=()=>{
+ if(!pending||pending.track.readyState!=='live')return;
+ const slot=pending;pending=null;cancel();replace(slot.i,slot);tick();
+ text('deckStatus',names[slot.i]+' 已加入。請保持來源分頁開啟。');
+};
+$('cancelTab').onclick=()=>{cancel();text('deckStatus','已取消預覽')};
+$('addFeed').onclick=()=>{
  try{
    const url=new URL($('feedUrl').value);
-   if(url.protocol==='https:'&&!url.username&&!url.password&&$('feedMode').value==='snapshot'){
-     stop();places[i][1]=url.href;index=i;retry=0;status[i]='待驗證';label();text('deckStatus','切回展演畫面後檢查快照。');return;
-   }
-   if(!['www.youtube.com','youtube.com','youtu.be','m.youtube.com'].includes(url.hostname))throw Error();
-   const id=url.hostname==='youtu.be'?url.pathname.slice(1):url.searchParams.get('v')||url.pathname.match(/^\/(?:live|embed)\/([\w-]{11})/)?.[1];
-   if(!/^[\w-]{11}$/.test(id||''))throw Error();
-   stop();places[i][1]=id;index=i;retry=0;status[i]='待驗證';label();text('deckStatus','切回展演畫面後檢查直播。');
- }catch{text('deckStatus','請輸入 YouTube 直播網址。')}
+   if(url.protocol!=='https:'||url.username||url.password)throw Error();
+   cancel();replace(+$('place').value,{url:url.href});tick();text('deckStatus','已加入網址，請確認上方截圖狀態。');
+ }catch{text('deckStatus','請輸入 HTTPS 快照網址。')}
 };
-$('deckReset').onclick=()=>{stop();places.forEach((p,i)=>p[1]=normal[i]);status.fill('待連線');index=retry=0;label();text('deckStatus','已還原直播來源')};
+$('removeFeed').onclick=()=>{cancel();replace(+$('place').value,null);$('feedUrl').value='';text('deckStatus','已停止這一處來源')};
+function clearAll(){$('roadExtras').checked=false;extras.clear();cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
+$('deckReset').onclick=clearAll;
 $('deck').oninput=()=>text('deckOut',$('deck').value+'%');
-document.addEventListener('visibilitychange',tick);
-setInterval(tick,500);
+window.addEventListener('pagehide',clearAll);
+document.addEventListener('visibilitychange',tick);setInterval(tick,500);
 const ns='http://www.w3.org/2000/svg';
 function layer(){
  const node=document.createElementNS(ns,'foreignObject');node.setAttribute('width',1200);node.setAttribute('height',675);return node;
@@ -170,10 +176,26 @@ function mount(paths){
      return (x+k*delta-Math.max(0,edge[0][0]+115-u)*.73).toFixed(2)+','+(y+.34*delta).toFixed(2);
    }));
  }
- root=paths[0].parentNode;
+ const root=paths[0].parentNode;
+ const pieces=parts.map(p=>{
+   const node=layer(),canvas=document.createElement('canvas');canvas.width=1200;canvas.height=675;
+   node.append(canvas);p.after(node);return [p,canvas.getContext('2d'),node];
+ });
  const node=layer();caption=document.createElement('div');caption.style.cssText='position:absolute;bottom:9px;left:18px;color:#fff;background:#0b2229e8;padding:6px 14px;border-left:4px solid #f8ca78;font:16px/1.35 system-ui;letter-spacing:.5px';
  caption.innerHTML='<div style="font-size:21px;font-weight:600"></div><div style="color:#f7dfb0"></div>';
  node.append(caption);root.append(node);label();
+ return ()=>{
+   const slot=index<slots.length?slots[index]:($('roadExtras').checked?[...extras.values()][index-slots.length]:null),alpha=(s.config.deck??72)/100;
+   const visible=alpha&&valid(slot,Date.now());
+   for(const [p,c,node] of pieces){
+     node.style.opacity=visible?alpha:0;
+     if(!visible){c.clearRect(0,0,1200,675);continue}
+     c.clearRect(0,0,1200,675);c.save();c.clip(new Path2D(p.getAttribute('d')));
+     c.drawImage(slot.image,0,280,704,396);
+     const fade=c.createLinearGradient(470,0,704,0);fade.addColorStop(0,'#0000');fade.addColorStop(1,'#000');
+     c.globalCompositeOperation='destination-out';c.fillStyle=fade;c.fillRect(470,280,235,396);c.restore();
+   }
+ };
 }
 window.deckLayer={mount,label};
 })();
