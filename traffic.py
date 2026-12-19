@@ -110,45 +110,83 @@ def render(kind,rows,now,auto=False):
     img.resize((1200,h if regional else h*3),Image.Resampling.LANCZOS).save(stream,'PNG')
     return {'state':'ok','at':now,'counts':counts,'png':base64.b64encode(stream.getvalue()).decode()}
 
-# One shared request budget for the artwork and the standalone map.
-air_lock=threading.Lock()
-air_next=0
-air_data=None
+# Share calls across exhibition clients and the independent map.
+third='OpenSky' if os.getenv('OPENSKY_LICENSED')=='1' else 'AvioADSB'
+providers={
+    'adsb.fi':('https://opendata.adsb.fi/api/v3/lat/23.9/lon/120/dist/250',60),
+    'ADSB.lol':('https://api.adsb.lol/v2/point/23.9/120/250',210),
+    third:(('https://opensky-network.org/api/states/all?lamin=21.97&lamax=26.35&lomin=117.1&lomax=123.64',225)
+           if third=='OpenSky' else ('https://avioadsb.org/v1/point/23.65/119.95/100',920))
+}
+locks={k:threading.Lock() for k in providers}
+due=dict.fromkeys(providers,0)
+samples={}
+layers={k:{'source':k,'state':'waiting'} for k in providers}
 
 def read_json(url):
-    req=Request(url,headers={'Accept':'application/json, application/geo+json','User-Agent':'TaiwanPenghuAirSea/2.25'})
+    req=Request(url,headers={'Accept':'application/json, application/geo+json','User-Agent':'TaiwanPenghuAirSea/2.28'})
     with urlopen(req,timeout=8) as reply:
         return json.loads(reply.read(8000000))
 
-def open_air():
-    global air_next,air_data
-    with air_lock:
-        if time.monotonic()>=air_next:
-            air_next=time.monotonic()+190
-            try:
-                data=read_json('https://api.adsb.lol/v2/point/23.9/120/250')
-                if not isinstance(data.get('ac'),list):raise ValueError('air format')
-                at=float(data.get('now') or time.time())
-                if at>1e11:at/=1000
-                air_data=(min(time.time(),at),data['ac'])
-            except Exception as exc:
-                retry=getattr(exc,'headers',{}).get('Retry-After','')
-                if retry.isdigit():air_next=max(air_next,time.monotonic()+int(retry))
-                print('traffic air',type(exc).__name__,getattr(exc,'code',''),flush=True)
-        if not air_data or time.time()-air_data[0]>240:raise ValueError('air unavailable')
-        return air_data
+def unpack(name,data):
+    at=float(data.get('time' if name=='OpenSky' else 'now') or time.time())
+    if at>1e11:at/=1000
+    if not math.isfinite(at) or at>time.time()+60:raise ValueError('timestamp')
+    at=min(time.time(),at)
+    items=data.get('ac')
+    if name=='OpenSky':
+        items=[]
+        for s in data['states'] or []:
+            if isinstance(s,list) and len(s)>10 and not s[8] and isinstance(s[3],(int,float)):
+                items.append(dict(hex=s[0],lon=s[5],lat=s[6],track=s[10],seen_pos=at-s[3]))
+    if not isinstance(items,list):raise ValueError('format')
+    rows=[]
+    for a in items:
+        if not isinstance(a,dict):continue
+        try:
+            age=float(a.get('seen_pos',a.get('seen')))
+            if a.get('alt_baro')!='ground' and 0<=age<=45:
+                rows.append(dict(a,timestamp=at-age))
+        except (TypeError,ValueError):continue
+    return at,rows
+
+def poll(name):
+    url,period=providers[name]
+    with locks[name]:
+        if time.monotonic()<due[name]:return
+        due[name]=time.monotonic()+period
+        try:
+            at,rows=unpack(name,read_json(url))
+            now=time.time()
+            if now-at>=240:raise ValueError('expired')
+            result=render('air',rows,now,True)
+            result.update(at=at,ttl=240,source=name)
+            samples[name]=(at,rows)
+        except Exception as exc:
+            code=getattr(exc,'code',None)
+            retry=getattr(exc,'headers',{}).get('Retry-After','')
+            if retry.isdigit():due[name]=max(due[name],time.monotonic()+int(retry))
+            elif code==429:due[name]=max(due[name],time.monotonic()+900)
+            elif code in (401,403,404):due[name]=max(due[name],time.monotonic()+1800)
+            result={'source':name,'state':'limited' if code==429 else 'offline',
+                    'error':str(code or type(exc).__name__)}
+            samples.pop(name,None)
+        result['next']=time.time()+max(0,due[name]-time.monotonic())
+        layers[name]=result
+        print('traffic air',name,result['state'],result.get('counts',result.get('error','')),flush=True)
+
+def open_air(name='ADSB.lol'):
+    poll(name)
+    entry=samples.get(name)
+    if not entry or time.time()-entry[0]>=240:raise ValueError('air unavailable')
+    return entry
+
+def air_worker(name):
+    while True:
+        if time.monotonic()<active_until:poll(name)
+        time.sleep(min(5,max(.5,due[name]-time.monotonic())) if time.monotonic()<active_until else .5)
 
 def open_rows(kind):
-    if kind=='air':
-        at,items=open_air()
-        rows=[]
-        for a in items:
-            try:
-                age=float(a.get('seen_pos',a.get('seen')))
-                if a.get('alt_baro')!='ground' and 0<=age<=45:
-                    rows.append(dict(a,timestamp=at-age))
-            except (TypeError,ValueError):continue
-        return rows,at
     obj=read_json('https://ais.openwaters.io/v1/vessels?bbox=22,118.3,25.4,121.35&kind=vessel&max_age=8m&max_age_moving=8m')
     rows=[]
     for feature in obj['features']:
@@ -163,7 +201,6 @@ def open_rows(kind):
     return rows,time.time()
 
 def worker(kind,key):
-    saved=None
     while True:
         if time.monotonic()>active_until:
             time.sleep(.5)
@@ -175,17 +212,13 @@ def worker(kind,key):
                 result=render(kind,request_data(kind,key),time.time())
             else:
                 rows,at=open_rows(kind)
-                if kind=='air' and saved and saved['at']==at:
-                    result=saved
-                else:
-                    result=render(kind,rows,time.time(),True)
-                    result.update(at=at,auto=True,ttl=240 if kind=='air' else 35)
-                    if kind=='sea' and result['state']=='ok':
-                        result['regional']=True
-                        times=[datetime.fromisoformat(r['AIS']['TIMESTAMP'].replace('Z','+00:00')).timestamp()
-                               for r in rows if isinstance(r['AIS']['TIMESTAMP'],str)]
-                        result['reported']=max((t for t in times if at-480<=t<=at+5),default=None)
-                    if kind=='air':saved=result
+                result=render(kind,rows,time.time(),True)
+                result.update(at=at,auto=True,ttl=35)
+                if kind=='sea' and result['state']=='ok':
+                    result['regional']=True
+                    times=[datetime.fromisoformat(r['AIS']['TIMESTAMP'].replace('Z','+00:00')).timestamp()
+                           for r in rows if isinstance(r['AIS']['TIMESTAMP'],str)]
+                    result['reported']=max((t for t in times if at-480<=t<=at+5),default=None)
             if latest[kind].get('state')!=result['state']:
                 print('traffic',kind,result['state'],result.get('counts'),flush=True)
             latest[kind]=result
@@ -200,11 +233,25 @@ def worker(kind,key):
 def start():
     for kind,var in KEYS.items():
         key=os.getenv(var)
+        if kind=='air' and not key:
+            for name in providers:
+                threading.Thread(target=air_worker,args=(name,),daemon=True).start()
+            continue
         latest[kind]={'state':'waiting','auto':not key}
         threading.Thread(target=worker,args=(kind,key),daemon=True).start()
 
 def snapshot():
     global active_until
     active_until=time.monotonic()+30
-    return {k:v if time.time()-v.get('at',time.time())<v.get('ttl',22)
+    out={k:v if time.time()-v.get('at',time.time())<v.get('ttl',22)
             else {'state':'waiting','auto':v.get('auto')} for k,v in latest.items()}
+
+    if 'air' not in out:
+        options=[]
+        for name in providers:
+            item=layers[name]
+            if item['state']=='ok' and time.time()-item['at']>=item['ttl']:
+                item={'source':name,'state':'expired','next':item['next']}
+            options.append(item)
+        out['air']={'auto':True,'sources':options}
+    return out

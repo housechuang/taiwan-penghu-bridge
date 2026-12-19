@@ -4,7 +4,23 @@ const states={disabled:'未設定金鑰',waiting:'等待更新',offline:'離線'
 const autoNames={air:'ADSB.lol 航機',sea:'Open Waters 船舶'};
 const label=k=>feeds[k]?.auto?autoNames[k]:names[k];
 const valid=f=>f?.image&&Date.now()/1000-f.at<(f.ttl||22);
-let busy=false;
+let busy=false,lastAir=0,slot=-1,current='';
+Object.assign(states,{expired:'已過期',limited:'查詢受限'});
+async function decode(f,old){
+ if(!f.png)return f;
+ if(valid(old)&&old.at===f.at)return old;
+ try{
+  const image=new Image();image.src='data:image/png;base64,'+f.png;
+  await image.decode();f.image=image;
+ }catch{f.state='offline'}
+ delete f.png;return f;
+}
+function describe(f,title){
+ const good=valid(f),state=f.state==='ok'&&!good?'expired':f.state;
+ return (f.source||title)+' · '+(states[state]||'等待更新')+
+  (good?' '+clock(f.at*1000)+' · '+(f.regional?'海峽 '+f.counts[0]+' 艘':f.counts.join(' / ')):
+   (f.error?' ('+f.error+')':'')+(f.next?' · 預計 '+clock(f.next*1000)+' 再查':''));
+}
 async function refresh(){
  if(document.hidden||offline||busy)return;
  busy=true;
@@ -14,18 +30,29 @@ async function refresh(){
   const data=await response.json();
   await Promise.all(Object.keys(names).map(async k=>{
    const f=data[k]||{state:'offline'};
-   if(f.png&&valid(feeds[k])&&feeds[k].at===f.at)return;
-   if(f.png){
-    const image=new Image();image.src='data:image/png;base64,'+f.png;
-    await image.decode();f.image=image;delete f.png;
+   if(k==='air'&&Array.isArray(f.sources)){
+    const old=feeds.air?.sources||[];
+    f.sources=await Promise.all(f.sources.map(item=>decode(item,old.find(p=>p.source===item.source))));
+    for(const item of f.sources)if(valid(item))lastAir=Math.max(lastAir,item.at);
    }
-   feeds[k]=f;
+   feeds[k]=await decode(f,feeds[k]);
   }));
- }catch{for(const k of Object.keys(names))if(!valid(feeds[k]))feeds[k]={state:'offline',auto:feeds[k]?.auto}}
- finally{
+ }catch{
+  for(const k of Object.keys(names))if(!valid(feeds[k])&&!feeds[k]?.sources)feeds[k]={state:'offline',auto:feeds[k]?.auto};
+ }finally{
   busy=false;
-  text('trafficStatus',Object.keys(names).map(k=>label(k)+' · '+states[feeds[k]?.state]+(valid(feeds[k])?' '+clock(feeds[k].at*1000)+' · '+(feeds[k].regional?'海峽 '+feeds[k].counts[0]+' 艘':feeds[k].counts.join(' / ')):'')).join('　／　'));
+  text('trafficStatus',Object.keys(names).flatMap(k=>(feeds[k]?.sources||[feeds[k]||{}]).map(f=>describe(f,label(k)))).join('\n'));
  }
+}
+function chooseAir(ms,list,i){
+ const step=Math.floor(ms/10000),index=list.findIndex(f=>f.source===current);
+ const usable=f=>valid(f)&&f.counts?.[i]>0;
+ if(step===slot&&index>=0&&usable(list[index]))return list[index];
+ for(let n=1;n<=list.length;n++){
+  const f=list[(index+n)%list.length];
+  if(usable(f)){slot=step;current=f.source;return f}
+ }
+ return null;
 }
 const charts={},titles={air:'天空 · 航機',sea:'海面 · 船舶'};
 let reading=false;
@@ -148,7 +175,21 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
   ctx.restore();return true;
  }
 
- const f=feeds[k];
+ let f=feeds[k];
+ if(k==='air'&&(!allowAPI||!window.bridgeViewAt))return false;
+ if(k==='air'&&f?.sources){
+  const list=f.sources,view=window.bridgeViewAt(ms);
+  f=chooseAir(ms,list,window.bridgeViews.indexOf(view));
+  if(!f){
+   const status=list.some(valid)?view.title+' · 視野內暫無航機':
+    list.some(x=>x.state==='waiting')?'航機位置更新中':
+    list.some(x=>x.state==='empty')?'暫無近期航機位置':'航機訊號中斷';
+   const msg=status+(lastAir?' · 最近接收 '+clock(lastAir*1000):'')+' ｜ 示意動畫';
+   ctx.save();ctx.globalAlpha=.96;ctx.font='600 15px system-ui';
+   ctx.fillStyle='#082232df';ctx.fillRect(18,84,ctx.measureText(msg).width+24,30);
+   ctx.fillStyle='#ffdc75';ctx.fillText(msg,30,104);ctx.restore();return false;
+  }
+ }
  if(!valid(f)||(!allowAPI&&!f.auto)){
   if(k==='sea'&&f?.auto){
    ctx.save();ctx.globalAlpha=.93;ctx.fillStyle='#082232df';ctx.fillRect(850,318,326,28);
@@ -173,7 +214,7 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
  ctx.save();ctx.globalAlpha=.94*Math.min(1,t/1600,(10000-t)/1000);
  ctx.drawImage(f.image,0,i*h,1200,h,0,y,1200,h);
  const stamp=new Date((f.at+28800)*1000).toISOString().slice(11,19);
- const msg=label(k)+'  ·  '+view.title+'  ·  '+f.counts[i]+(sea?' 艘':' 架')+'  擷取 '+stamp;
+ const msg=(f.source?f.source+' 航機':label(k))+'  ·  '+view.title+'  ·  '+f.counts[i]+(sea?' 艘':' 架')+'  擷取 '+stamp;
  ctx.translate(18,sea?282:84);ctx.font='600 15px system-ui';
  ctx.fillStyle='#082232dc';ctx.beginPath();ctx.roundRect(0,0,ctx.measureText(msg).width+24,30,6);ctx.fill();
  ctx.fillStyle=sea?'#85ffe3':'#ffdc75';ctx.fillText(msg,12,20);

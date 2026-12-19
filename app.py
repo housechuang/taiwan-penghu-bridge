@@ -161,40 +161,21 @@ class Handler(BaseHTTPRequestHandler):
             with AIR_LOCK:
                 if AIR_CACHE['payload'] is not None and time.time()-AIR_CACHE['at']<45:
                     return self.js(200,AIR_CACHE['payload'])
-                centers=[(25.05,121.15),(23.65,120.85),(22.25,120.75)]
                 aircraft={}; sources={'adsb.fi':0,'ADSB.lol':0}; errors=[]
-                for idx,(lat,lon) in enumerate(centers):
-                    rows=None
-                    urls=[
-                        ('adsb.fi',f'https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/250'),
-                        ('ADSB.lol',f'https://api.adsb.lol/v2/point/{lat}/{lon}/250')
-                    ]
-                    for source,url in urls:
+                for source in sources:
+                    try:
+                        observed,rows=traffic.open_air(source)
+                        sources[source]=len(rows)
+                    except ValueError:
+                        errors.append(source+' '+traffic.layers[source]['state'])
+                        continue
+                    for a in rows:
                         try:
-                            req=urllib.request.Request(url,headers={'User-Agent':'TaiwanPenghuAirSea/1.0','Accept':'application/json'})
-                            if source=='ADSB.lol':
-                                observed,shared=traffic.open_air()
-                                data={'ac':shared}
-                            else:
-                                with urllib.request.urlopen(req,timeout=12) as response:
-                                    data=json.loads(response.read(5*1024*1024).decode('utf-8'))
-                            if not isinstance(data.get('ac'),list):raise ValueError('API response missing ac array')
-                            rows=data['ac'];sources[source]+=len(rows)
-                            if rows:break
-                        except Exception as exc:
-                            errors.append(f'{source} {lat}: {type(exc).__name__}: {str(exc)[:100]}')
-                    if rows:
-                        for a in rows:
-                            hx=a.get('hex')
-                            try:
-                                la=float(a['lat']);lo=float(a['lon'])
-                                if not hx or not 21.5<=la<=26 or not 117.4<=lo<=122.5 or a.get('alt_baro')=='ground':continue
-                                seen=float(a.get('seen_pos',a.get('seen',0)) or 0)
-                                ts=(observed if source=='ADSB.lol' else time.time())-max(0,seen)
-                                if hx not in aircraft or ts>aircraft[hx]['ts']:
-                                    aircraft[hx]={'hex':hx,'flight':(a.get('flight') or hx).strip(),'lat':la,'lon':lo,'track':a.get('track'),'ts':ts,'alt_baro':a.get('alt_baro'),'gs':a.get('gs')}
-                            except (TypeError,ValueError,KeyError):continue
-                    if idx<len(centers)-1:time.sleep(1.1)
+                            hx=a['hex'];la=float(a['lat']);lo=float(a['lon']);ts=a['timestamp']
+                            if not hx or not 21.5<=la<=26 or not 117.4<=lo<=122.5 or time.time()-ts>=240:continue
+                            aircraft[hx]={'hex':hx,'flight':(a.get('flight') or hx).strip(),'lat':la,'lon':lo,'track':a.get('track'),'ts':ts,'alt_baro':a.get('alt_baro'),'gs':a.get('gs')}
+                        except (TypeError,ValueError,KeyError):continue
+                    if aircraft:break
                 payload={'ok':bool(aircraft),'aircraft':list(aircraft.values()),'count':len(aircraft),'sources':sources,'errors':errors,'updated_at':nowstr(),'cached_seconds':45}
                 AIR_CACHE.update(at=time.time(),payload=payload)
                 return self.js(200,payload)
