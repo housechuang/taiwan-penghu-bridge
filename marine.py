@@ -9,7 +9,7 @@ URL = 'https://marine-api.open-meteo.com/v1/marine?' + urlencode({
     'latitude': ','.join(str(p[0]) for p in POINTS),
     'longitude': ','.join(str(p[1]) for p in POINTS),
     'hourly':'wave_height,wave_direction,wave_period',
-    'timeformat':'unixtime','forecast_days':2,'cell_selection':'sea'})
+    'timeformat':'unixtime','forecast_days':2,'past_days':1,'cell_selection':'sea'})
 latest = None
 
 def sample(rows, now):
@@ -31,7 +31,14 @@ def collect():
     global latest
     while True:
         try:
-            latest=sample(json.loads(get(URL)),time.time())
+            rows=json.loads(get(URL))
+            now=time.time()
+            current=sample(rows,now)
+            frames=[]
+            for offset in range(4,0,-1):
+                try:frames.append(sample(rows,now-3600*offset))
+                except (ValueError,IndexError):pass
+            latest={**current,'frames':frames+[current]}
             print('Marine forecast loaded',latest['hour'],flush=True)
             time.sleep(max(60,3610-time.time()%3600))
         except Exception as e:

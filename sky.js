@@ -34,8 +34,8 @@ async function refresh(){
     const r=await fetch('/api/imagery',{signal:AbortSignal.timeout(10000)});
     if(!r.ok)return;
     const data=await r.json();offset=data.now*1000-Date.now();
-    window.deckLayer?.cameras(data.cams);
-    const loaded=await Promise.allSettled(data.clouds.map(cloud));
+
+    const loaded=await Promise.allSettled(data.clouds.slice(-5).map(cloud));
     frames=loaded.filter(e=>e.status==='fulfilled').map(e=>e.value);
   }catch{}finally{loading=false}
 }
@@ -76,7 +76,7 @@ function mount(svg){
     const opacity=(s.config.cloud??66)/100;
     const valid=frames.filter(f=>now/1000-f.t<10800);
     if(opacity&&valid.length){
-      const phase=ms/3200,idx=Math.floor(phase)%valid.length,k=clamp((phase%1-.66)/.34);
+      const phase=ms/4800,idx=Math.floor(phase)%valid.length,k=clamp((phase%1-.66)/.34);
       const f=valid[idx],next=valid[(idx+1)%valid.length];
       const strength=opacity*(.68+.32*daylight);
       c.globalAlpha=strength*(1-k);c.drawImage(f.canvas,0,0,1200,260);

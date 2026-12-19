@@ -127,11 +127,11 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/wind':return self.js(200,wind.snapshot())
         if path=='/sky.js':return self.send(200,(ROOT/'sky.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/imagery':return self.js(200,imagery.manifest())
-        photo=re.fullmatch(r'/(cloud|road)/([0-9]{1,12})[.]jpg',path)
+        photo=re.fullmatch(r'/(cloud)/([0-9]{1,12})[.]jpg',path)
         if photo:
             i=int(photo[2])
-            data=imagery.clouds.get(i) if photo[1]=='cloud' else imagery.cams.get(i,(0,'',None))[2]
-            if data:return self.send(200,data,'image/jpeg','public, max-age=3600' if photo[1]=='cloud' else 'no-store')
+            data=imagery.clouds.get(i)
+            if data:return self.send(200,data,'image/jpeg','public, max-age=3600')
             return self.js(404,{'error':'frame unavailable'})
         if path=='/deck.js':return self.send(200,(ROOT/'deck.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/wind.js':return self.send(200,(ROOT/'wind.js').read_bytes(),'text/javascript; charset=utf-8')
@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
-    for task in (imagery.run,imagery.satellite):threading.Thread(target=task,daemon=True).start()
+    threading.Thread(target=imagery.satellite,daemon=True).start()
     threading.Thread(target=wind.collect,daemon=True).start()
     threading.Thread(target=marine.collect,daemon=True).start()
     threading.Thread(target=collector,daemon=True).start()

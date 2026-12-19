@@ -82,7 +82,7 @@ function mount(svg,level){
     const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
     const cancel=clamp((v.cancel??0)/100);
     const q=ms/5760%1,t=q*tau,fade=smooth(q/.13)*smooth((1-q)/.13);
-    const blend=smooth((ms-start)/6000);
+    const blend=smooth((ms-start)/1200);
     const mix=k=>prior?prior[k]+(map[k]-prior[k])*blend:map[k];
     const h=Math.min(5,v.wave??mix('h')),dir=mix('dir')*tau/360;
     const phase=ms*tau/(1000*Math.max(3,v.short??mix('period')));
@@ -129,18 +129,33 @@ function reset(msg){pending++;scene=null;host.replaceChildren();host.parentEleme
 let nextTry=0,localFeed=null;
 async function backup(){
   try{
-    const r=await fetch('https://marine-api.open-meteo.com/v1/marine?latitude=23.92%2C23.92%2C23.92%2C23.92%2C23.7%2C23.7%2C23.7%2C23.7%2C23.48%2C23.48%2C23.48%2C23.48%2C23.26%2C23.26%2C23.26%2C23.26&longitude=119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02&hourly=wave_height%2Cwave_direction%2Cwave_period&timeformat=unixtime&forecast_days=2&cell_selection=sea',{signal:AbortSignal.timeout(15000)});
+    const r=await fetch('https://marine-api.open-meteo.com/v1/marine?latitude=23.92%2C23.92%2C23.92%2C23.92%2C23.7%2C23.7%2C23.7%2C23.7%2C23.48%2C23.48%2C23.48%2C23.48%2C23.26%2C23.26%2C23.26%2C23.26&longitude=119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02%2C119.48%2C119.66%2C119.84%2C120.02&hourly=wave_height%2Cwave_direction%2Cwave_period&timeformat=unixtime&forecast_days=2&past_days=1&cell_selection=sea',{signal:AbortSignal.timeout(15000)});
     if(!r.ok)return;
     const hour=Math.floor(Date.now()/3600000)*3600;
-    const cells=(await r.json()).map(({hourly:h})=>{
+    const rows=await r.json(),frames=[];
+    for(let i=4;i>=0;i--){
+    const hour=Math.floor(Date.now()/3600000)*3600-i*3600;
+    const cells=rows.map(({hourly:h})=>{
       let i=h.time.indexOf(hour),v=[h.wave_height[i],h.wave_direction[i],h.wave_period[i]];
       return v.every(Number.isFinite)&&v[0]>=0&&v[2]>0?v:null;
     });
     if(cells.length===16&&cells.filter(Boolean).length>=8){
-      localFeed={hour,cells};nextTry=(hour+1)*3600000+30000;render();
+      frames.push({hour,cells});
+    }}
+    if(frames.at(-1)?.hour===hour){
+      localFeed={...frames.at(-1),frames};nextTry=(hour+1)*3600000+30000;render();
     }
   }catch{}
 }
+let reel=[],slot=0;
+function rotateSea(){
+  const f=reel[slot%reel.length];
+  if(!manual&&!f)return;
+  const key=manual?'manual':String(f.hour);
+  if(key!==stamp){prior=map;map=surface(f);start=performance.now();stamp=key}
+  note(manual?'C 模式 · 本機海象圖試映（示意動態）':'臺澎海域 · 浪況模式預報 '+(slot%reel.length+1)+'/'+reel.length+' · '+new Date(f.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit);
+}
+setInterval(()=>{if(scene&&reel.length&&!manual){slot=(slot+1)%reel.length;rotateSea()}},6000);
 window.seaView=async(level,src,alpha,feed,value)=>{
   intensity=value/100;
   const builtIn=src.startsWith('/assets/bridge-');
@@ -158,14 +173,13 @@ window.seaView=async(level,src,alpha,feed,value)=>{
   const plain=!value||(!manual&&(!feed?.cells||age>21600||age< -600));
   if(plain&&!sky&&!hasDeck&&!window.skyLayer)return reset('海象預報待更新 · 播放原始 GIF');
   if(plain){
+    reel=[];
     intensity=0;
     if(stamp!=='plain'){stamp='plain';prior=null;map={tile:document.createElement('canvas'),h:0,dir:0,period:6}}
     note(value?'海象預報待更新 · 原畫海面':'原畫海面');
   }else{
-  let key=manual?'manual':String(feed.hour);
-  if(key!==stamp){prior=map;map=surface(feed);start=performance.now();stamp=key}
-  let msg=manual?'C 模式 · 本機海象圖試映（示意動態）':'C 模式 · 臺澎海域 '+(age>=3600?'上次':'')+'預報 '+new Date(feed.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit;
-  note(msg);
+    reel=manual?[]:(feed.frames?.length?feed.frames:[feed]);
+    rotateSea();
   }
   window.deckLayer?.label();host.style.opacity=alpha;
   const id=++pending;
