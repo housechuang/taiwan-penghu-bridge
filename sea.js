@@ -48,29 +48,29 @@ function surface(feed){
   return {tile:window.projectTexture(tile,true,feed.cells),h,dir,period};
 }
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
-function caption(c,dx,stamp,i,n,progress,height,alpha=1){
+function caption(c,dx,stamp,i,n,progress,height,alpha=1,region=""){
   const sea=height!==undefined;
-  const width=sea?354:366,top=sea?377:12;
+  const width=sea?354:366,top=sea?369:8;
   const x=1180-width+dx;
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
   const accent=sea?'#82f5eb':'#ffdc88';
   c.save();c.translate(x,top);c.globalAlpha=.95*alpha;
-  c.fillStyle='#0a2230';c.beginPath();c.roundRect(0,0,width,48,8);c.fill();
+  c.fillStyle='#0a2230';c.beginPath();c.roundRect(0,0,width,65,8);c.fill();
   c.fillStyle=accent;c.fillRect(0,9,4,29);
   c.font='600 18px system-ui';c.textBaseline='middle';
-  c.fillText(sea?'浪況預報':'衛星雲圖',14,21);
+  c.fillText((sea?'浪況預報':'衛星雲圖')+'   '+region,14,17);
+  c.textAlign='right';c.fillText((i+1)+' / '+n,width-14,17);c.textAlign='left';
   c.fillStyle='#ffffff';c.font='500 17px system-ui';
-  c.fillText((sea?'':'觀測 ')+date,sea?94:98,21);
-  if(sea)c.fillText('平均 '+height.toFixed(1)+' m',205,21,89);
-  c.fillStyle=accent;c.textAlign='right';c.font='600 16px system-ui';
-  c.fillText((i+1)+' / '+n,width-14,21);
+  c.fillText((sea?'預報 ':'觀測 ')+date+'（臺灣）',14,42);
+  if(sea){c.textAlign='right';c.fillText('平均 '+height.toFixed(1)+' m',width-14,42)}
+  c.fillStyle=accent;
   const w=(width-28-5*(n-1))/n;
   for(let j=0;j<n;j++){
     const left=14+j*(w+5);
-    c.fillStyle='#ffffff40';c.fillRect(left,38,w,3);
+    c.fillStyle='#ffffff40';c.fillRect(left,55,w,3);
     c.fillStyle=accent;c.globalAlpha=alpha*(j===i?1:.6);
-    if(j<=i)c.fillRect(left,38,w*(j<i?1:.1+.9*progress),3);
+    if(j<=i)c.fillRect(left,55,w*(j<i?1:.1+.9*progress),3);
     c.globalAlpha=.95*alpha;
   }
   c.restore();
@@ -105,8 +105,7 @@ function mount(svg,level){
   function frame(ms){
     paintSky?.(ms);daylight?.(ms,caption);
     if(reel.length&&intensity&&!manual){
-      const phase=(ms+5000)/10000,n=reel.length,next=Math.floor(phase)%n;
-      if(slot!==next){slot=next;rotateSea()}
+      if(Math.floor(ms/10000)!==lastStep)rotateSea(ms);
     }
     const v=window.motionData||{},bad=v.typhoon?1:clamp(.6*(v.wind??severity*18)/18+.4*(v.gust??severity*28)/28);
     const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
@@ -139,8 +138,8 @@ function mount(svg,level){
       ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+w*.5,y+dy,x+w,y);ctx.stroke();
     }
     if(intensity&&reel.length&&!manual&&map.stamp){
-      if(prior?.stamp&&blend<.5)caption(ctx,0,prior.stamp,prior.i,prior.n,1,prior.h,1-2*blend);
-      else caption(ctx,0,map.stamp,map.i,map.n,((ms+5000)/10000)%1,map.h,prior?.stamp?2*blend-1:1);
+      if(prior?.stamp&&blend<.5)caption(ctx,0,prior.stamp,prior.i,prior.n,1,prior.h,1-2*blend,prior.region);
+      else caption(ctx,0,map.stamp,map.i,map.n,(ms/10000)%1,map.h,prior?.stamp?2*blend-1:1,map.region);
     }
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
@@ -187,21 +186,27 @@ async function backup(){
     }
   }catch{}
 }
-let reel=[],slot=0;const tiles=new Map();
-function rotateSea(){
-  const f=reel[slot%reel.length];
+let reel=[],slot=0,lastStep=-1,regional={};const tiles=new Map();
+function rotateSea(ms=performance.now()){
+  lastStep=Math.floor(ms/10000);
+  const view=window.bridgeViewAt(ms);
+  const selected=regional[view.id]?.frames;
+  const list=selected?.length?selected:reel;
+  const region=selected?.length?view.title:'澎湖近海';
+  slot=list.length?lastStep%list.length:0;
+  const f=list[slot];
   if(!manual&&!f)return;
-  const key=manual?'manual':String(f.hour);
+  const key=manual?'manual':region+f.hour;
   if(key!==stamp){
     prior=stamp&&stamp!=='plain'&&stamp!=='manual'?map:null;
     map=manual?surface(f):tiles.get(key)||surface(f);
     if(!manual){
-      tiles.set(key,map);if(tiles.size>6)tiles.delete(tiles.keys().next().value);
+      tiles.set(key,map);if(tiles.size>16)tiles.delete(tiles.keys().next().value);
     }
-    start=performance.now();stamp=key;
+    start=ms;stamp=key;
   }
-  if(!manual)map={...map,stamp:f.hour,i:slot%reel.length,n:reel.length};
-  note(manual?'C 模式 · 本機海象圖試映（示意動態）':'臺澎海域 · 浪況模式預報 '+(slot%reel.length+1)+'/'+reel.length+' · '+new Date(f.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit);
+  if(!manual)map={...map,stamp:f.hour,i:slot,n:list.length,region};
+  note(manual?'C 模式 · 本機海象圖試映（示意動態）':region+' · 浪況模式預報 '+(slot+1)+'/'+list.length+' · '+new Date(f.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit);
 }
 
 window.seaView=async(level,src,alpha,feed,value)=>{
@@ -227,7 +232,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
     note(value?'海象預報待更新 · 原畫海面':'原畫海面');
   }else{
     reel=manual?[]:(feed.frames?.length?feed.frames:[feed]);
-    if(reel.length)slot=Math.floor((performance.now()+5000)/10000)%reel.length;
+    regional=feed?.routes||{};
     rotateSea();
   }
   window.deckLayer?.label();host.style.opacity=alpha;

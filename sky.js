@@ -1,6 +1,20 @@
+// Shared exhibition clock. The bounds and the markers use the same
+// normalized Web Mercator coordinates within the JMA tile.
+function tileXY(lon,lat){
+ return [(lon+180)/360*32-26,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*16-13];
+}
+window.bridgeViews=[
+ ['taipei','臺北','臺北－澎湖',121.54,25.03,117.1,26.35,123.64,22.60],
+ ['kaohsiung','高雄','澎湖－高雄',120.30,22.63,118.24,24.56,121.80,21.97],
+ ['tainan','臺南','澎湖－臺南',120.20,22.99,118.50,24.24,121.22,22.43]
+].map(([id,city,title,lon,lat,west,north,east,south])=>{
+ const [x,y]=tileXY(west,north),[r,b]=tileXY(east,south);
+ return {id,city,title,lon,lat,x,y,w:r-x,h:b-y};
+});
+window.bridgeViewAt=ms=>window.bridgeViews[Math.floor(ms/10000)%3];
 // Bake a plane once per source image. Inverse depth maps each screen row
 // back to the corresponding texture row. The narrow edge faces the horizon.
-window.projectTexture=function(source,sea,cells){
+window.projectTexture=function(source,sea,cells,view=window.bridgeViews[0]){
  const out=document.createElement('canvas');
  out.width=1200;out.height=sea?435:260;
  const c=out.getContext('2d'),W=out.width,H=out.height;
@@ -39,10 +53,15 @@ window.projectTexture=function(source,sea,cells){
    for(const i of [5,6,9,10])if(cells[i])mark(i%4/3,Math.floor(i/4)/3,cells[i][0].toFixed(1)+' m');
  }else if(!sea){
    // The displayed crop of zoom 5 tile (26,13), in Web Mercator.
-   const uv=(lon,lat)=>[((lon+180)/360*32-26-.30)/.70,((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*16-13-.34)/.66];
+   const uv=(lon,lat)=>{
+     const [x,y]=tileXY(lon,lat);
+     return [(x-view.x)/view.w,(y-view.y)/view.h];
+   };
    const taiwan=[[121.52,25.29],[121.91,25.12],[121.81,24.85],[121.86,24.59],[121.62,24.06],[121.5,23.5],[121.36,23.1],[121.17,22.75],[120.91,22.36],[120.84,21.91],[120.71,22.02],[120.59,22.37],[120.25,22.62],[120.06,23.08],[120.13,23.62],[120.32,23.99],[120.56,24.4],[120.92,24.85],[121.17,25.08],[121.52,25.29]].map(p=>uv(...p));
    line(taiwan,'#12314bc9',3);line(taiwan,'#fffce5',1.3);
-   mark(...uv(119.57,23.57),'澎湖');mark(...uv(121.54,25.03),'臺北');
+   const islands=uv(119.57,23.57),city=uv(view.lon,view.lat);
+   c.save();c.setLineDash([5,5]);line([islands,city],'#fff3b7',2);c.restore();
+   mark(...islands,'澎湖');mark(...city,view.city);
  }
  return out;
 };
@@ -64,10 +83,15 @@ async function cloud(t){
   const cached=frames.find(f=>f.t===t);
   if(cached)return cached;
   const image=new Image();image.src='/cloud/'+t+'.jpg';await image.decode();
+  return {t,image,views:new Map()};
+}
+function projected(frame,view){
+  if(frame.views.has(view.id))return frame.views.get(view.id);
+  const {image,t}=frame;
   const canvas=document.createElement('canvas');canvas.width=820;canvas.height=182;
   const c=canvas.getContext('2d',{willReadFrequently:true});
-  // Tile 5/26/13, center 119.9 E, 23.65 N.
-  c.drawImage(image,image.width*.30,image.height*.34,image.width*.70,image.height*.66,0,0,820,182);
+
+  c.drawImage(image,image.width*view.x,image.height*view.y,image.width*view.w,image.height*view.h,0,0,820,182);
   const pixels=c.getImageData(0,0,820,182),d=pixels.data;
   // Enhance low-contrast infrared imagery with robust luminance limits.
   const bins=new Uint32Array(256);
@@ -84,7 +108,9 @@ async function cloud(t){
     d[i+3]=177+77*Math.abs(2*v-1);
   }
   c.putImageData(pixels,0,0);
-  return {t,canvas:window.projectTexture(canvas,false)};
+  const result={t,view,frame,canvas:window.projectTexture(canvas,false,null,view)};
+  frame.views.set(view.id,result);
+  return result;
 }
 async function refresh(){
   if(loading||offline||document.hidden)return;
@@ -138,9 +164,9 @@ function mount(svg){
     const valid=frames.filter(f=>now/1000-f.t<10800);
     if(opacity&&valid.length){
       const phase=ms/10000,idx=Math.floor(phase)%valid.length;
-      const f=valid[idx];
+      const f=projected(valid[idx],window.bridgeViewAt(ms));
       if(current!==f){
-        previous=valid.includes(current)?current:null;current=f;changed=ms;
+        previous=valid.includes(current?.frame)?current:null;current=f;changed=ms;
       }
       let k=clamp((ms-changed)/2000);k=k*k*(3-2*k);
       c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
@@ -150,13 +176,13 @@ function mount(svg){
         mix.globalAlpha=1-k;mix.drawImage(previous.canvas,0,0);
         mix.globalAlpha=k;mix.drawImage(f.canvas,0,0);
         c.drawImage(dissolve,0,0);
-        if(k<.5)indicate?.(c,0,previous.t,valid.indexOf(previous),valid.length,1,undefined,1-2*k);
-        else indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,2*k-1);
+        if(k<.5)indicate?.(c,0,previous.t,valid.indexOf(previous.frame),valid.length,1,undefined,1-2*k,previous.view.title);
+        else indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,2*k-1,f.view.title);
       }else{
         c.drawImage(f.canvas,0,0);
-        indicate?.(c,0,f.t,idx,valid.length,phase%1);
+        indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,1,f.view.title);
       }
-      status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
+      status+=' · '+f.view.title+' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
     }else{current=previous=null;status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}
   };
