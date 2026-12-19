@@ -1,8 +1,6 @@
 (()=>{
-const names=['澎湖機場候補櫃檯','南海遊客中心碼頭','七美南滬港','奎壁山摩西分海','觀音亭親水遊憩區','菓葉觀日樓','隘門沙灘','澎湖青灣','內垵遊憩區','澎湖跨海大橋','東嶼坪嶼','林投1號排水出海口'];
-const county='https://tw.live/county/penghucounty/';
-const links=[county,county,county,'https://www.youtube.com/watch?v=qH3ov5Wez8c',county,
- 'https://www.taiwan.net.tw/m1.aspx?sNo=0042331&keystring=10016','https://tw.live/travel/penghu/','https://tw.live/namr/',county,'https://tw.live/nsa/penghu/',county,'https://www.twipcam.com/cam/wra-001002'];
+const names=['澎湖機場候補櫃檯', '南海遊客中心碼頭', '七美南滬港碼頭', '北寮奎壁山摩西分海', '澎湖觀音亭海灣 B', '菓葉觀日樓', '隘門沙灘', '澎湖青灣', '內垵遊憩區', '澎湖觀音亭', '澎湖東嶼坪嶼', '隘門沙灘海象', '鎖港海灣', '澎湖觀音亭海灣 A'];
+const links=['RIGDDp48PsU', 'nanhaifloatingpier', 'qimeipier', 'beiliaoscenicarea', 'penghuguanyintingbay', 'guoyesunrise', 'aimenbeach', 'gjhyyjyphqw2', 'neianbeach', 'phgytqj', 'dongyuping', 'penghuaimen', 'gjhyyjysghw', 'gjhyyjyphgythw1'].map(id=>'https://tw.live/cam/?id='+id);
 const remote=new Map();
 let cloud={},cloudCheck=0;
 let nextPoll=0,polling=false,offlineIndex=-1,liveCount=0,paused=false;
@@ -64,14 +62,14 @@ $('publishShot').onclick=()=>{
 };
 $('unpublishShot').onclick=()=>{const i=+$('place').value;withdraw(i,slots[i])};
 
-const extras=new Map();
+
 const slots=names.map(()=>null);
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
 let index=-1,since=0,pending=null,frames=[];
 const valid=(slot,t)=>!!slot?.image&&t-slot.at<60000&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
- const all=slots.map((v,i)=>v||remote.get(i)).concat($('roadExtras').checked?[...extras.values()]:[]);
+ const all=slots.map((v,i)=>v||remote.get(i));
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
  const down=names.map((_,i)=>i).filter(i=>!ready.includes(i));
@@ -84,7 +82,7 @@ function label(){
    }else{
      if(!ready.includes(index)||rotate)index=ready.find(i=>i>index)??ready[0];
      const slot=all[index],place=slot.place||names[index];
-     const credit=slot.public?(slot.credit||'展演快照'):slot.road?(slot.city?'臺南市政府':'高速公路局')+' · '+slot.road:slot.url?new URL(slot.url).hostname:'分頁截圖';
+     const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
      frames.unshift({preview:!!slot.credit,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
      liveCount++;
    }
@@ -92,7 +90,7 @@ function label(){
  }
  const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+' · 截取 '+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
- text('roadStatus','臺灣端有效路況快照 '+[...extras.values()].filter(x=>valid(x,t)).length+' 處\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?'雲端 '+localTime(all[i].at).slice(11):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
+ text('roadStatus','澎湖影像 · '+ready.length+' / '+names.length+' 處上線\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?'雲端 '+localTime(all[i].at).slice(11):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
 function dispose(slot){
  if(!slot)return;
@@ -146,52 +144,12 @@ async function grab(slot){
  }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取或時間無效'}
  finally{clearTimeout(timer);slot.busy=false;label()}
 }
-let nextRoad=0,busy=false,nextLocal=0;
-const nearby=[['20100','國道二號大園交流道'],['20190','國道二號 1K+904'],['92010','國道二甲 1K+018']];
-async function nearbyFrame([id,place]){
- const url='https://cctvn.freeway.gov.tw/abs2mjpg/jpg?camera='+id+'&t='+Date.now();
- const r=await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7000)});
- if(!r.ok||!/^image\/jpeg/.test(r.headers.get('content-type')||''))return;
- const t=Date.now(),mtime=Date.parse(r.headers.get('Last-Modified')||r.headers.get('Date'));
- if(!Number.isFinite(mtime)||Math.abs(t-mtime)>60000)return;
- const img=await createImageBitmap(await r.blob());
- try{
-   if(!$('roadExtras').checked)return;
-   const slot=extras.get(id)||{place,road:place};
-   update(slot,frame(img,img.width,img.height),mtime);extras.set(id,slot);
- }finally{img.close()}
-}
-async function refreshRoads(){
- busy=true;nextRoad=Date.now()+6000;
- try{
-   const list=await (await fetch('/api/roads',{cache:'no-store',signal:AbortSignal.timeout(5000)})).json();
-   if(!list.length&&Date.now()>=nextLocal){
-     nextLocal=Date.now()+20000;
-     await Promise.allSettled(nearby.map(nearbyFrame));
-   }
-   await Promise.allSettled(list.map(async row=>{
-     if(extras.get(row.i)?.at===row.time*1000)return;
-     const r=await fetch('/road/'+row.i+'/'+row.time+'.jpg',{signal:AbortSignal.timeout(6000)});
-     if(!r.ok)return;
-     const img=await createImageBitmap(await r.blob());
-     try{
-       if(!$('roadExtras').checked)return;
-       const slot=extras.get(row.i)||{place:row.place,road:row.name,city:row.i>=10};
-       slot.place=row.place;slot.road=row.name;
-       update(slot,frame(img,img.width,img.height),row.time*1000);slot.at=row.time*1000;
-       extras.set(row.i,slot);
-     }finally{img.close()}
-   }));
- }catch{}finally{busy=false;label()}
-}
-$('roadExtras').onchange=()=>{extras.clear();nextRoad=0;label()};
 function tick(){
  if(!offline&&!paused&&!polling&&!document.hidden&&Date.now()>=nextPoll)refreshShots();
  for(const slot of slots)if(slot?.onAir){
    if(!valid(slot,Date.now())){if(slot.sent&&!slot.offlineSent){slot.offlineSent=true;post('/api/camera/'+slot.i+'/stop','').catch(()=>{});text('publishStatus',names[slot.i]+' 離線 · 等待恢復')}}else{slot.offlineSent=false;publish(slot)}
  }
  if((!document.hidden||slots.some(x=>x?.onAir))&&(s.config.deck??72)){
-   if(!offline&&$('roadExtras').checked&&!busy&&Date.now()>=nextRoad)refreshRoads();
    for(const slot of slots)if(slot&&!slot.busy&&Date.now()>=slot.next)grab(slot);
  }
  label();
@@ -207,7 +165,7 @@ $('addLocation').onclick=()=>{
  $('place').value=String(i);$('place').onchange();$('extraPlace').value='';label();
  text('deckStatus','已選擇 '+name+'，請分享來源分頁或設定快照網址。');
 };
-names.forEach((name,i)=>$('place').add(new Option(name,String(i))));
+[3,1,6,9,0,2,10,5,13,8,7,11,12,4].forEach(i=>$('place').add(new Option(names[i],String(i))));
 $('place').onchange=()=>{cancel();
  const link=links[+$('place').value];
  $('cameraLink').hidden=!link;$('cameraLink').href=link||'';
@@ -250,17 +208,16 @@ $('addFeed').onclick=()=>{
  }catch{text('deckStatus','請輸入 HTTPS 快照網址。')}
 };
 $('removeFeed').onclick=()=>{cancel();replace(+$('place').value,null);$('feedUrl').value='';text('deckStatus','已停止這一處來源')};
-function clearAll(){paused=true;$('roadExtras').checked=false;extras.clear();cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
+function clearAll(){paused=true;cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
 $('deckReset').onclick=clearAll;
 $('deck').oninput=()=>text('deckOut',$('deck').value+'%');
 // Ending screen sharing must not disable the public sources on navigation.
 window.addEventListener('pagehide',()=>{
  cancel();slots.forEach((slot,i)=>{dispose(slot);slots[i]=null});
- extras.clear();frames=[];
+ frames=[];
 });
 function startPublicSources(){
- $('roadExtras').checked=true;
- nextRoad=0;nextLocal=0;label();
+ label();
 }
 startPublicSources();
 window.addEventListener('pageshow',startPublicSources);
@@ -393,7 +350,7 @@ function drawCard(c,f,x,y,w,h,opacity,t){
    c.globalAlpha=fade;c.textBaseline='middle';c.fillStyle='#fffff5';c.font='600 '+size+'px system-ui';
    c.fillText(f.place,w*.075,top+size*.85,w*.855);
    c.font='500 '+size*.74+'px system-ui';c.fillStyle='#ffe0a1';
-   c.fillText((f.preview?'直播預覽 ':'截取 ')+localTime(f.at),w*.075,top+size*2.05,w*.86);
+   c.fillText((f.preview?'預覽擷取 ':'截取 ')+localTime(f.at),w*.075,top+size*2.05,w*.86);
  }
  c.restore();
 }
@@ -434,3 +391,4 @@ $('showMotion').onclick=async()=>{
 $('hideMotion').onclick=()=>$('motionProof').close();
 window.deckLayer={mount,label};
 })();
+
