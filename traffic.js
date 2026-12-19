@@ -1,6 +1,9 @@
 (()=>{
 const feeds={},names={air:'Flightradar24 航機',sea:'VesselFinder 船舶'};
 const states={disabled:'未設定金鑰',waiting:'等待更新',offline:'離線',empty:'暫無近期位置',ok:'已更新'};
+const autoNames={air:'ADSB.lol 航機',sea:'Open Waters 船舶'};
+const label=k=>feeds[k]?.auto?autoNames[k]:names[k];
+const valid=f=>f?.image&&Date.now()/1000-f.at<(f.ttl||22);
 let busy=false;
 async function refresh(){
  if(document.hidden||offline||busy)return;
@@ -11,16 +14,17 @@ async function refresh(){
   const data=await response.json();
   await Promise.all(Object.keys(names).map(async k=>{
    const f=data[k]||{state:'offline'};
+   if(f.png&&valid(feeds[k])&&feeds[k].at===f.at)return;
    if(f.png){
     const image=new Image();image.src='data:image/png;base64,'+f.png;
     await image.decode();f.image=image;delete f.png;
    }
    feeds[k]=f;
   }));
- }catch{for(const k of Object.keys(names))feeds[k]={state:'offline'}}
+ }catch{for(const k of Object.keys(names))if(!valid(feeds[k]))feeds[k]={state:'offline',auto:feeds[k]?.auto}}
  finally{
   busy=false;
-  text('trafficStatus',Object.keys(names).map(k=>names[k]+' · '+states[feeds[k]?.state]).join('　／　'));
+  text('trafficStatus',Object.keys(names).map(k=>label(k)+' · '+states[feeds[k]?.state]+(valid(feeds[k])?' '+clock(feeds[k].at*1000)+' · '+feeds[k].counts.join(' / '):'')).join('　／　'));
  }
 }
 const charts={},titles={air:'天空 · 航機',sea:'海面 · 船舶'};
@@ -143,9 +147,9 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
   ctx.fillText(titles[k]+'  截圖 '+clock(chart.at),10,20);
   ctx.restore();return true;
  }
- if(!allowAPI)return false;
+
  const f=feeds[k];
- if(!f?.image||Date.now()/1000-f.at>22)return;
+ if(!valid(f)||(!allowAPI&&!f.auto))return false;
  const sea=k==='sea',h=sea?435:260,y=sea?240:0;
  const view=window.bridgeViewAt(ms),i=window.bridgeViews.indexOf(view);
  if(!f.counts[i])return;
@@ -153,12 +157,12 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
  ctx.save();ctx.globalAlpha=.94*Math.min(1,t/1600,(10000-t)/1000);
  ctx.drawImage(f.image,0,i*h,1200,h,0,y,1200,h);
  const stamp=new Date((f.at+28800)*1000).toISOString().slice(11,19);
- const msg=names[k]+'  ·  '+view.title+'  '+stamp;
+ const msg=label(k)+'  ·  '+view.title+'  ·  '+f.counts[i]+(sea?' 艘':' 架')+'  擷取 '+stamp;
  ctx.translate(18,sea?282:84);ctx.font='600 15px system-ui';
  ctx.fillStyle='#082232dc';ctx.beginPath();ctx.roundRect(0,0,ctx.measureText(msg).width+24,30,6);ctx.fill();
  ctx.fillStyle=sea?'#85ffe3':'#ffdc75';ctx.fillText(msg,12,20);
  ctx.restore();
  return true;
 };
-if(!offline){refresh();setInterval(refresh,10000);document.addEventListener('visibilitychange',refresh)}
+if(!offline){refresh();setTimeout(refresh,3000);setInterval(refresh,10000);document.addEventListener('visibilitychange',refresh)}
 })();

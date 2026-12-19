@@ -28,7 +28,7 @@ def request_data(kind,key):
         raise ValueError('Unexpected provider response')
     return rows
 
-def positions(rows,sea,now):
+def positions(rows,sea,now,auto=False):
     for item in rows:
         try:
             r=item['AIS'] if sea else item
@@ -36,7 +36,7 @@ def positions(rows,sea,now):
             if isinstance(stamp,str):
                 dt=datetime.fromisoformat(stamp.replace(' UTC','+00:00').replace('Z','+00:00').replace(' ','T'))
                 stamp=(dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
-            if not -5<=now-stamp<=(300 if sea else 60): continue
+            if not -5<=now-stamp<=(300 if sea else 240 if auto else 60): continue
             x=float(r['LONGITUDE' if sea else 'lon'])
             y=float(r['LATITUDE' if sea else 'lat'])
             if not (117.1<=x<=123.64 and 21.97<=y<=26.35): continue
@@ -66,14 +66,14 @@ def point(view,sea,x,y):
     px=600+(185*t if sea else -100*(1-t))+(u-.5)*(top+(bottom-top)*t)
     if 9<px<1191 and 10<t*h<h-10:return px,t*h
 
-def render(kind,rows,now):
+def render(kind,rows,now,auto=False):
     sea=kind=='sea'
     h=435 if sea else 260
     img=Image.new('RGBA',(2400,h*6))
     pen=ImageDraw.Draw(img)
     counts=[]
-    points=list(positions(rows,sea,now))
-    shape=[(0,-8),(4,-2),(4,6),(-4,6),(-4,-2)] if sea else [(0,-10),(2,-3),(10,2),(10,4),(2,2),(1,6),(4,8),(4,9),(0,8),(-4,9),(-4,8),(-1,6),(-2,2),(-10,4),(-10,2),(-2,-3)]
+    points=list(positions(rows,sea,now,auto))
+    shape=[(0,-10),(6,-2),(5,7),(-5,7),(-6,-2)] if sea else [(0,-10),(2,-3),(10,2),(10,4),(2,2),(1,6),(4,8),(4,9),(0,8),(-4,9),(-4,8),(-1,6),(-2,2),(-10,4),(-10,2),(-2,-3)]
     for i,view in enumerate(VIEWS):
         used=set()
         for x,y,angle in points:
@@ -85,40 +85,109 @@ def render(kind,rows,now):
             used.add(cell)
             b+=i*h
             color='#85ffe3' if sea else '#ffdc75'
+            if sea and angle is None:angle=0
             if angle is None:
                 pen.ellipse((2*a-8,2*b-8,2*a+8,2*b+8),fill=color,outline='#09253b',width=3)
             else:
                 c,d=math.cos(angle),math.sin(angle)
                 pen.polygon([(2*(a+u*c-v*d),2*(b+u*d+v*c)) for u,v in shape],fill=color,outline='#09253b',width=3)
+                if sea:pen.ellipse((2*a-4,2*b-4,2*a+4,2*b+4),fill="#09253b")
         counts.append(len(used))
     if not any(counts):return {'state':'empty','at':now}
     stream=io.BytesIO()
     img.resize((1200,h*3),Image.Resampling.LANCZOS).save(stream,'PNG')
     return {'state':'ok','at':now,'counts':counts,'png':base64.b64encode(stream.getvalue()).decode()}
 
+# One shared request budget for the artwork and the standalone map.
+air_lock=threading.Lock()
+air_next=0
+air_data=None
+
+def read_json(url):
+    req=Request(url,headers={'Accept':'application/json, application/geo+json','User-Agent':'TaiwanPenghuAirSea/2.25'})
+    with urlopen(req,timeout=8) as reply:
+        return json.loads(reply.read(8000000))
+
+def open_air():
+    global air_next,air_data
+    with air_lock:
+        if time.monotonic()>=air_next:
+            air_next=time.monotonic()+190
+            try:
+                data=read_json('https://api.adsb.lol/v2/point/23.9/120/250')
+                if not isinstance(data.get('ac'),list):raise ValueError('air format')
+                at=float(data.get('now') or time.time())
+                if at>1e11:at/=1000
+                air_data=(min(time.time(),at),data['ac'])
+            except Exception as exc:
+                retry=getattr(exc,'headers',{}).get('Retry-After','')
+                if retry.isdigit():air_next=max(air_next,time.monotonic()+int(retry))
+                print('traffic air',type(exc).__name__,getattr(exc,'code',''),flush=True)
+        if not air_data or time.time()-air_data[0]>240:raise ValueError('air unavailable')
+        return air_data
+
+def open_rows(kind):
+    if kind=='air':
+        at,items=open_air()
+        rows=[]
+        for a in items:
+            try:
+                age=float(a.get('seen_pos',a.get('seen')))
+                if a.get('alt_baro')!='ground' and 0<=age<=45:
+                    rows.append(dict(a,timestamp=at-age))
+            except (TypeError,ValueError):continue
+        return rows,at
+    obj=read_json('https://ais.openwaters.io/v1/vessels?bbox=22.5,119.4,25.3,121.4&kind=vessel&max_age=5m&max_age_moving=5m')
+    rows=[]
+    for feature in obj['features']:
+        try:
+            p=feature['properties']
+            src=p.get('source') or ''
+            if src!='aishub' and not src.startswith(('station:','udp:','mmsi:','peer:')):continue
+            lon,lat=feature['geometry']['coordinates'][:2]
+            rows.append({'AIS':{'TIMESTAMP':p['seen'],'LONGITUDE':lon,'LATITUDE':lat,
+                               'COURSE':p.get('cog',p.get('heading')),'source':src}})
+        except (TypeError,KeyError,ValueError):continue
+    return rows,time.time()
+
 def worker(kind,key):
+    saved=None
     while True:
         if time.monotonic()>active_until:
             time.sleep(.5)
             continue
         start=time.monotonic()
+        interval=10
         try:
-            rows=request_data(kind,key)
-            latest[kind]=render(kind,rows,time.time())
-            del rows
-            interval=10
-        except Exception:
-            latest[kind]={'state':'offline'}
-            interval=60
+            if key:
+                result=render(kind,request_data(kind,key),time.time())
+            else:
+                rows,at=open_rows(kind)
+                if kind=='air' and saved and saved['at']==at:
+                    result=saved
+                else:
+                    result=render(kind,rows,time.time(),True)
+                    result.update(at=at,auto=True,ttl=240 if kind=='air' else 22)
+                    if kind=='air':saved=result
+            if latest[kind].get('state')!=result['state']:
+                print('traffic',kind,result['state'],result.get('counts'),flush=True)
+            latest[kind]=result
+        except Exception as exc:
+            interval=60 if key else 20
+            print('traffic',kind,type(exc).__name__,getattr(exc,'code',''),flush=True)
+            old=latest[kind]
+            if time.time()-old.get('at',0)>=old.get('ttl',22):
+                latest[kind]={'state':'offline','auto':not key}
         time.sleep(max(0,start+interval-time.monotonic()))
 
 def start():
     for kind,var in KEYS.items():
         key=os.getenv(var)
-        latest[kind]={'state':'waiting' if key else 'disabled'}
-        if key:threading.Thread(target=worker,args=(kind,key),daemon=True).start()
+        latest[kind]={'state':'waiting','auto':not key}
+        threading.Thread(target=worker,args=(kind,key),daemon=True).start()
 
 def snapshot():
     global active_until
-    active_until=time.monotonic()+14
-    return {k:v if time.time()-v.get('at',time.time())<22 else {'state':'waiting'} for k,v in latest.items()}
+    active_until=time.monotonic()+30
+    return {k:v if time.time()-v.get('at',time.time())<v.get('ttl',22)
+            else {'state':'waiting','auto':v.get('auto')} for k,v in latest.items()}

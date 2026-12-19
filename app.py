@@ -172,8 +172,12 @@ class Handler(BaseHTTPRequestHandler):
                     for source,url in urls:
                         try:
                             req=urllib.request.Request(url,headers={'User-Agent':'TaiwanPenghuAirSea/1.0','Accept':'application/json'})
-                            with urllib.request.urlopen(req,timeout=12) as response:
-                                data=json.loads(response.read(5*1024*1024).decode('utf-8'))
+                            if source=='ADSB.lol':
+                                observed,shared=traffic.open_air()
+                                data={'ac':shared}
+                            else:
+                                with urllib.request.urlopen(req,timeout=12) as response:
+                                    data=json.loads(response.read(5*1024*1024).decode('utf-8'))
                             if not isinstance(data.get('ac'),list):raise ValueError('API response missing ac array')
                             rows=data['ac'];sources[source]+=len(rows)
                             if rows:break
@@ -186,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
                                 la=float(a['lat']);lo=float(a['lon'])
                                 if not hx or not 21.5<=la<=26 or not 117.4<=lo<=122.5 or a.get('alt_baro')=='ground':continue
                                 seen=float(a.get('seen_pos',a.get('seen',0)) or 0)
-                                ts=time.time()-max(0,seen)
+                                ts=(observed if source=='ADSB.lol' else time.time())-max(0,seen)
                                 if hx not in aircraft or ts>aircraft[hx]['ts']:
                                     aircraft[hx]={'hex':hx,'flight':(a.get('flight') or hx).strip(),'lat':la,'lon':lo,'track':a.get('track'),'ts':ts,'alt_baro':a.get('alt_baro'),'gs':a.get('gs')}
                             except (TypeError,ValueError,KeyError):continue
@@ -323,4 +327,3 @@ if __name__=='__main__':
     port=int(os.getenv('PORT','8765'));host=os.getenv('HOST','0.0.0.0')
     print(f'Bridge V2 listening {host}:{port}',flush=True)
     ThreadingHTTPServer((host,port),Handler).serve_forever()
-
