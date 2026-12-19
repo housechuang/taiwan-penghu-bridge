@@ -21,8 +21,19 @@ async function cloud(t){
   // Tile 5/26/13, center 119.9 E, 23.65 N.
   c.drawImage(image,image.width*.32,image.height*.68,image.width*.66,image.height*.30,0,0,640,160);
   const pixels=c.getImageData(0,0,640,160),d=pixels.data;
+  // Enhance low-contrast infrared imagery with robust luminance limits.
+  const bins=new Uint32Array(256);
+  for(let i=0;i<d.length;i+=4)bins[d[i]]++;
+  function percentile(q){
+    let n=0;
+    for(let i=0;i<256;i++)if((n+=bins[i])>=q*d.length/4)return i;
+    return 255;
+  }
+  const low=percentile(.025),range=Math.max(30,percentile(.975)-low);
   for(let i=0;i<d.length;i+=4){
-    const l=d[i];d[i]=228;d[i+1]=238;d[i+2]=248;d[i+3]=255*clamp((l-48)/164);
+    const v=clamp((d[i]-low)/range);
+    d[i]=24+230*v;d[i+1]=65+188*v;d[i+2]=103+151*v;
+    d[i+3]=125+125*Math.abs(2*v-1);
   }
   c.putImageData(pixels,0,0);
   return {t,canvas};
@@ -50,9 +61,9 @@ function mount(svg){
   layer.append(canvas);
   (sky.nextElementSibling?.localName==='foreignObject'?sky.nextElementSibling:sky).after(layer);
   const c=canvas.getContext('2d');
-  let last=0,note='';
-  return ms=>{
-    if(ms-last<90)return;
+  let last=-100,note='',current=null,previous=null,changed=0;
+  return (ms,indicate)=>{
+    if(ms-last<35)return;
     last=ms;
     const now=Date.now()+offset,{alt,hour}=sun(new Date(now));
     const daylight=clamp((alt+9)/20),twilight=clamp(1-Math.abs(alt+1)/12);
@@ -76,13 +87,22 @@ function mount(svg){
     const opacity=(s.config.cloud??66)/100;
     const valid=frames.filter(f=>now/1000-f.t<10800);
     if(opacity&&valid.length){
-      const phase=ms/4800,idx=Math.floor(phase)%valid.length,k=clamp((phase%1-.66)/.34);
-      const f=valid[idx],next=valid[(idx+1)%valid.length];
-      const strength=opacity*(.68+.32*daylight);
-      c.globalAlpha=strength*(1-k);c.drawImage(f.canvas,0,0,1200,260);
-      if(k){c.globalAlpha=strength*k;c.drawImage(next.canvas,0,0,1200,260)}
+      const phase=ms/3000,idx=Math.floor(phase)%valid.length;
+      const f=valid[idx];
+      if(current!==f){
+        previous=valid.includes(current)?current:null;current=f;changed=ms;
+      }
+      let k=clamp((ms-changed)/1050);k=k*k*(3-2*k);
+      c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
+      if(previous&&k<1){
+        const edge=Math.round(1200*(1-k));
+        c.drawImage(previous.canvas,edge-1200,0,1200,260);
+        c.drawImage(f.canvas,edge,0,1200,260);
+        c.globalAlpha=.78*opacity;c.fillStyle='#fffce0';c.fillRect(edge-2,0,4,260);
+      }else c.drawImage(f.canvas,0,0,1200,260);
+      indicate?.('衛星雲圖',taipei(f.t),idx,valid.length,phase%1);
       status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
-    }else status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉';
+    }else{current=previous=null;indicate?.('');status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}
   };
 }
