@@ -2,10 +2,11 @@
 // back to the corresponding texture row. The narrow edge faces the horizon.
 window.projectTexture=function(source,sea,cells){
  const out=document.createElement('canvas');
- out.width=sea?620:820;out.height=sea?234:182;
+ out.width=1200;out.height=sea?435:260;
  const c=out.getContext('2d'),W=out.width,H=out.height;
- const top=sea?312:812,bottom=sea?600:436;
- const center=v=>sea?448-138*v:410+32*v;
+ // Overscan the near edge, keeping even the narrowest row wider than the scene.
+ const top=sea?1204:2030,bottom=sea?1940:1204;
+ const center=v=>sea?600+185*v:600-100*(1-v);
  const width=v=>top+(bottom-top)*v;
  function point(u,v){
    const y=v*top/(bottom*(1-v)+v*top);
@@ -25,12 +26,12 @@ window.projectTexture=function(source,sea,cells){
    line([[u,0],[u,1]],'#f0fffa55',1);
  }
  for(let i=1;i<3;i++)line([[0,i/3],[1,i/3]],'#efffff66',1);
- line([[0,0],[1,0],[1,1],[0,1],[0,0]],'#edfffecd',2.5);
+
  function mark(u,v,label){
    const [x,y]=point(u,v);
    c.fillStyle='#102d40';c.beginPath();c.arc(x,y,4,0,2*Math.PI);c.fill();
    c.strokeStyle='#fffde4';c.lineWidth=1.6;c.stroke();
-   c.font='600 15px system-ui';c.lineJoin='round';c.lineWidth=3.5;
+   c.font='600 17px system-ui';c.lineJoin='round';c.lineWidth=3.5;
    c.strokeStyle='#123143';c.strokeText(label,x+8,y+5);
    c.fillStyle='#ffffed';c.fillText(label,x+8,y+5);
  }
@@ -108,7 +109,7 @@ function mount(svg){
   layer.append(canvas);
   (sky.nextElementSibling?.localName==='foreignObject'?sky.nextElementSibling:sky).after(layer);
   const c=canvas.getContext('2d');
-  const dissolve=document.createElement('canvas');dissolve.width=820;dissolve.height=182;
+  const dissolve=document.createElement('canvas');dissolve.width=1200;dissolve.height=260;
   const mix=dissolve.getContext('2d');
   let last=-100,note='',current=null,previous=null,changed=0;
   return (ms,indicate)=>{
@@ -144,15 +145,15 @@ function mount(svg){
       let k=clamp((ms-changed)/2000);k=k*k*(3-2*k);
       c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
       if(previous&&k<1){
-        mix.clearRect(0,0,820,182);
+        mix.clearRect(0,0,1200,260);
         mix.globalCompositeOperation='lighter';
         mix.globalAlpha=1-k;mix.drawImage(previous.canvas,0,0);
         mix.globalAlpha=k;mix.drawImage(f.canvas,0,0);
-        c.drawImage(dissolve,155,65);
+        c.drawImage(dissolve,0,0);
         if(k<.5)indicate?.(c,0,previous.t,valid.indexOf(previous),valid.length,1,undefined,1-2*k);
         else indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,2*k-1);
       }else{
-        c.drawImage(f.canvas,155,65);
+        c.drawImage(f.canvas,0,0);
         indicate?.(c,0,f.t,idx,valid.length,phase%1);
       }
       status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;

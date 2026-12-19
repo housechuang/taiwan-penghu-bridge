@@ -50,7 +50,7 @@ function surface(feed){
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
 function caption(c,dx,stamp,i,n,progress,height,alpha=1){
   const sea=height!==undefined;
-  const width=sea?354:366,top=sea?315:12;
+  const width=sea?354:366,top=sea?377:12;
   const x=1180-width+dx;
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
@@ -125,10 +125,10 @@ function mount(svg,level){
     if(prior&&blend<1&&!manual){
       const a=Math.sqrt(intensity);
       ctx.globalAlpha=a*(1-blend)/(1-a*blend);
-      ctx.drawImage(prior.tile,570,367);
+      ctx.drawImage(prior.tile,0,240);
       ctx.globalAlpha=a*blend;
-      ctx.drawImage(map.tile,570,367);
-    }else ctx.drawImage(map.tile,570,367);
+      ctx.drawImage(map.tile,0,240);
+    }else ctx.drawImage(map.tile,0,240);
     ctx.strokeStyle='#f6ffed';ctx.lineCap='round';
     for(let i=0;i<235;i++){
       const z=((i*.618+ms*.000027*toward)%1+1)%1;
