@@ -38,6 +38,7 @@ window.paintTraffic=(ctx,ms,k)=>{
  ctx.fillStyle='#082232dc';ctx.beginPath();ctx.roundRect(0,0,ctx.measureText(msg).width+24,30,6);ctx.fill();
  ctx.fillStyle=sea?'#85ffe3':'#ffdc75';ctx.fillText(msg,12,20);
  ctx.restore();
+ return true;
 };
 if(!offline){refresh();setInterval(refresh,10000);document.addEventListener('visibilitychange',refresh)}
 })();

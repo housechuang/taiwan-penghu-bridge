@@ -137,9 +137,9 @@ function mount(svg){
   const c=canvas.getContext('2d');
   const dissolve=document.createElement('canvas');dissolve.width=1200;dissolve.height=260;
   const mix=dissolve.getContext('2d');
-  let last=-100,note='',current=null,previous=null,changed=0;
+  let last=-100,note='',current=null,previous=null,changed=0,hasAir=false;
   return (ms,indicate)=>{
-    if(ms-last<35)return;
+    if(ms-last<35)return hasAir;
     last=ms;
     const now=Date.now()+offset,{alt,hour}=sun(new Date(now));
     const daylight=clamp((alt+9)/20),twilight=clamp(1-Math.abs(alt+1)/12);
@@ -184,8 +184,9 @@ function mount(svg){
       }
       status+=' · '+f.view.title+' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
     }else{current=previous=null;status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
-    window.paintTraffic?.(c,ms,'air');
+    hasAir=!!window.paintTraffic?.(c,ms,'air');
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}
+    return hasAir;
   };
 }
 window.skyLayer={mount};refresh();

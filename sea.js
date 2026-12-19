@@ -104,7 +104,7 @@ function mount(svg,level){
   };
   let wavePhase=0,prevMs=0;
   function frame(ms){
-    paintSky?.(ms);daylight?.(ms,caption);
+    paintSky?.(ms);const hasAir=daylight?.(ms,caption);
     if(reel.length&&intensity&&!manual){
       if(Math.floor(ms/10000)!==lastStep)rotateSea(ms);
     }
@@ -142,7 +142,7 @@ function mount(svg,level){
       if(prior?.stamp&&blend<.5)caption(ctx,0,prior.stamp,prior.i,prior.n,1,prior.h,1-2*blend,prior.region);
       else caption(ctx,0,map.stamp,map.i,map.n,(ms/10000)%1,map.h,prior?.stamp?2*blend-1:1,map.region);
     }
-    if(!manual&&intensity&&map.region===window.bridgeViewAt(ms).title)window.paintTraffic?.(ctx,ms,'sea');
+    const hasShips=!manual&&intensity&&map.region===window.bridgeViewAt(ms).title&&window.paintTraffic?.(ctx,ms,'sea');
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
     for(const [p,x,y] of rain){let a=(q*2+x*.013+y*.007)%1;set(p,-65*a,145*a,0,.5*Math.sin(Math.PI*a))}
@@ -150,9 +150,11 @@ function mount(svg,level){
     const flight=ms/5760,run=Math.floor(flight);
     const appears=Math.floor((run+1)*(1-cancel)+.99999)>Math.floor(run*(1-cancel)+.99999);
     const px=-90+1380*(q-.07*air*Math.sin(t));
-    set(plane,px,145+(2+27*air**1.35)*Math.sin(2*t+.2)+10*air*Math.sin(5*t),(.8+15*air**1.5)*Math.sin(2*t+.5)+4*air*Math.sin(4*t),appears?1:0);
+    plane.style.display=hasAir?'none':'';
+    boat.style.display=hasShips?'none':'';
+    if(!hasAir)set(plane,px,145+(2+27*air**1.35)*Math.sin(2*t+.2)+10*air*Math.sin(5*t),(.8+15*air**1.5)*Math.sin(2*t+.5)+4*air*Math.sin(4*t),appears?1:0);
     const sea=clamp(h/5+.2*Math.max(0,1-(v.short??mix('period'))/8)*Math.min(1,h/2));
-    set(boat,755+(420*(1-sea)**1.4+45)*(q-.085*sea*Math.sin(t))+15*sea*Math.sin(3*t),540+(2+31*sea)*Math.sin(phase)+5*sea*Math.sin(phase*2), (1+25*sea)*Math.sin(phase+.7),fade);
+    if(!hasShips)set(boat,755+(420*(1-sea)**1.4+45)*(q-.085*sea*Math.sin(t))+15*sea*Math.sin(3*t),540+(2+31*sea)*Math.sin(phase)+5*sea*Math.sin(phase*2), (1+25*sea)*Math.sin(phase+.7),fade);
   }
   frame(performance.now());host.replaceChildren(svg);host.parentElement.classList.add("layered");scene={level,frame};
 }
