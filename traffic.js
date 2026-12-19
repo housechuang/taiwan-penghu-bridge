@@ -23,7 +23,127 @@ async function refresh(){
   text('trafficStatus',Object.keys(names).map(k=>names[k]+' · '+states[feeds[k]?.state]).join('　／　'));
  }
 }
-window.paintTraffic=(ctx,ms,k)=>{
+const charts={},titles={air:'天空 · 航機',sea:'海面 · 船舶'};
+let reading=false;
+async function readCharts(){
+ if(offline||document.hidden||reading)return;
+ reading=true;
+ try{
+  const get=url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(4200)});
+  const list=await (await get('/api/mapshots')).json();
+  await Promise.allSettled(Object.keys(titles).map(async k=>{
+   const at=list[k];
+   if(!at){delete charts[k];return}
+   if(charts[k]?.at===at)return;
+   const r=await get('/mapshots/'+k+'/'+at+'.jpg');
+   if(!r.ok)return;
+   const image=await createImageBitmap(await r.blob());
+   try{
+    const sea=k==='sea',h=sea?435:260;
+    const layer=document.createElement('canvas');layer.width=1200;layer.height=h;
+    const c=layer.getContext('2d');
+    for(let y=0;y<h;y++){
+     const v=(y+.5)/h,w=1200*(1-.16*(sea?1-v:v));
+     c.drawImage(image,0,v*719,1280,1,(1200-w)/2,y,w,1);
+    }
+    charts[k]={at,layer};
+   }finally{image.close()}
+  }));
+ }catch{}finally{
+  reading=false;
+  for(const k of Object.keys(titles)){
+   const item=charts[k];
+   if(item&&Date.now()-item.at>=22000)delete charts[k];
+   text('shotState'+k,charts[k]?'公開中 · '+clock(charts[k].at):'無公開截圖');
+  }
+ }
+}
+const clock=t=>new Date(t+28800000).toISOString().slice(11,19);
+function controls(k){
+ const host=document.createElement('section');
+ host.innerHTML='<h4>'+titles[k]+'　<small id="shotState'+k+'"></small></h4><video muted playsinline hidden style="width:100%;max-width:480px"></video><div class="row"><button type="button">選取分頁預覽</button><button type="button" disabled>開始每 10 秒公開上傳</button><button type="button">停止分享</button><button type="button">撤下公開截圖</button></div><p class="note" role="status"></p>';
+ $('mapControls').append(host);
+ const [select,start,stop,remove]=host.querySelectorAll('button');
+ const video=host.querySelector('video'),status=host.querySelector('p');
+ const path='/api/mapshots/'+k+'/';
+ let stream,timer,upload,session=0;
+ const say=msg=>status.textContent=msg;
+ function close(){
+  session++;clearInterval(timer);timer=null;
+  stream?.getTracks().forEach(t=>t.stop());stream=null;
+  video.srcObject=null;video.hidden=true;start.disabled=true;select.disabled=false;
+ }
+ async function end(withdraw){
+  close();
+  if(!withdraw)return say('已停止分享');
+  select.disabled=true;
+  try{await upload;await post(path+'stop','');delete charts[k];say('已撤下');readCharts()}
+  catch(e){say(e.message+'，未更新的截圖會在 22 秒後失效')}
+  finally{select.disabled=false}
+ }
+ select.onclick=async()=>{
+  if(!confirm('請只選擇已取得自動擷取及公開展示許可的專用圖資分頁。確認已取得許可？'))return;
+  if(!navigator.mediaDevices?.getDisplayMedia)return say('請用桌面 Chrome 或 Edge 分享單一分頁');
+  close();const id=session;select.disabled=true;
+  try{
+   const src=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser',frameRate:{ideal:2}},audio:false,selfBrowserSurface:'exclude',surfaceSwitching:'exclude',monitorTypeSurfaces:'exclude'});
+   if(id!==session){src.getTracks().forEach(t=>t.stop());return}
+   stream=src;
+   const track=src.getVideoTracks()[0];
+   if(track.getSettings().displaySurface!=='browser')throw Error();
+   track.onended=()=>end(!!timer);
+   video.srcObject=src;video.muted=true;video.hidden=false;
+   await video.play();
+   if(id!==session)return;
+   start.disabled=false;say('僅本機預覽，請核對圖資範圍及授權');
+  }catch{if(id===session){close();say('未分享，請選取單一瀏覽器分頁')}}
+ };
+ async function capture(id){
+  const track=stream?.getVideoTracks()[0];
+  if(!track||track.readyState!=='live'||track.muted||video.readyState<2)return say('等待有效畫面');
+  const at=Date.now(),canvas=document.createElement('canvas');
+  canvas.width=1280;canvas.height=720;
+  const c=canvas.getContext('2d');
+  c.drawImage(video,0,0,1280,720);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+  if(session!==id)return;
+  if(!blob||track.muted||track.readyState!=='live')return say('等待有效畫面');
+  await post(path+at,blob,'image/jpeg');
+  if(session===id){say('上傳成功 · '+clock(at)+'（臺灣）');readCharts()}
+ }
+ start.onclick=()=>{
+  if(!$('token').value)return say('請先輸入管理金鑰');
+  if(!stream||timer||!confirm('確認已取得定時截圖與公開展示授權，並允許向所有觀眾持續公開此分頁的完整畫面？'))return;
+  start.disabled=true;
+  const id=session;
+  const tick=()=>{
+   if(upload||session!==id)return;
+   upload=capture(id).catch(e=>{if(session===id){clearInterval(timer);timer=null;start.disabled=false;say('上傳停止 · '+e.message)}}).finally(()=>upload=null);
+  };
+  timer=setInterval(tick,10000);tick();
+ };
+ stop.onclick=()=>end(!!timer);
+ remove.onclick=()=>end(true);
+ window.addEventListener('pagehide',close);
+}
+if(!offline){
+ Object.keys(titles).forEach(controls);
+ readCharts();setInterval(readCharts,2500);document.addEventListener('visibilitychange',readCharts);
+}
+window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
+ const chart=charts[k];
+ if(chart&&Date.now()-chart.at<22000){
+  const sea=k==='sea';
+  ctx.save();ctx.globalAlpha=.72;
+  ctx.drawImage(chart.layer,0,sea?240:0);
+  ctx.globalAlpha=.96;ctx.font='600 15px system-ui';
+  ctx.translate(18,sea?282:84);
+  ctx.fillStyle='#082232e8';ctx.fillRect(0,0,224,30);
+  ctx.fillStyle=sea?'#85ffe3':'#ffdc75';
+  ctx.fillText(titles[k]+'  截圖 '+clock(chart.at),10,20);
+  ctx.restore();return true;
+ }
+ if(!allowAPI)return false;
  const f=feeds[k];
  if(!f?.image||Date.now()/1000-f.at>22)return;
  const sea=k==='sea',h=sea?435:260,y=sea?240:0;

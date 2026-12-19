@@ -142,7 +142,7 @@ function mount(svg,level){
       if(prior?.stamp&&blend<.5)caption(ctx,0,prior.stamp,prior.i,prior.n,1,prior.h,1-2*blend,prior.region);
       else caption(ctx,0,map.stamp,map.i,map.n,(ms/10000)%1,map.h,prior?.stamp?2*blend-1:1,map.region);
     }
-    const hasShips=!manual&&intensity&&map.region===window.bridgeViewAt(ms).title&&window.paintTraffic?.(ctx,ms,'sea');
+    const hasShips=window.paintTraffic?.(ctx,ms,'sea',!!(!manual&&intensity&&map.region===window.bridgeViewAt(ms).title));
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
     for(const [p,x,y] of rain){let a=(q*2+x*.013+y*.007)%1;set(p,-65*a,145*a,0,.5*Math.sin(Math.PI*a))}

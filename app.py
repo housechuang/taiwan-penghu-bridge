@@ -119,6 +119,14 @@ def image_type(b):
 
 # One ephemeral, authenticated snapshot per preset. Never persist camera images.
 cameras={}
+mapshots={}
+def map_list():
+    now=time.time_ns()//1000000
+    with LOCK:
+        for key,(stamp,_) in list(mapshots.items()):
+            if now-stamp>=22000:del mapshots[key]
+        return {k:v[0] for k,v in mapshots.items()}
+
 def camera_list():
     now=time.time_ns()//1000000
     with LOCK:
@@ -131,6 +139,7 @@ def prune_cameras():
     while True:
         time.sleep(2)
         camera_list()
+        map_list()
 
 class Handler(BaseHTTPRequestHandler):
     def send(self,code,body,typ='application/json; charset=utf-8',cache='no-store'):
@@ -150,6 +159,13 @@ class Handler(BaseHTTPRequestHandler):
             if shot and shot[0]==int(cam[2]) and time.time()*1000-shot[0]<60000:
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
+        if path=='/api/mapshots':return self.js(200,map_list())
+        shot=re.fullmatch(r'/mapshots/(air|sea)/([0-9]{13})[.]jpg',path)
+        if shot:
+            with LOCK:
+                entry=mapshots.get(shot[1]) if map_list().get(shot[1])==int(shot[2]) else None
+            if entry:return self.send(200,entry[1],'image/jpeg')
+            return self.js(404,{'error':'圖資已撤下或更新'})
         if path=='/api/traffic':return self.js(200,traffic.snapshot())
         if path=='/traffic.js':return self.send(200,(ROOT/'traffic.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/wind':return self.js(200,wind.snapshot())
@@ -205,10 +221,13 @@ class Handler(BaseHTTPRequestHandler):
                 snapshots.toggle(int(cloud[1]),cloud[2]=='start')
                 return self.js(200,{'ok':True})
             cam=re.fullmatch(r'/api/camera/([0-9]|1[0-3])/(stop|[0-9]{13})',path)
-            if cam:
-                i=int(cam[1])
+            chart=re.fullmatch(r'/api/mapshots/(air|sea)/(stop|[0-9]{13})',path)
+            if cam or chart:
+                store=mapshots if chart else cameras
+                cam=chart or cam
+                i=cam[1] if chart else int(cam[1])
                 if cam[2]=='stop':
-                    with LOCK:cameras.pop(i,None)
+                    with LOCK:store.pop(i,None)
                     return self.js(200,{'ok':True})
                 stamp=int(cam[2])
                 data=self.body(1500000)
@@ -222,9 +241,9 @@ class Handler(BaseHTTPRequestHandler):
                         rgb.save(buf,'JPEG',quality=85)
                 except (Image.DecompressionBombError,OSError):raise ValueError('無效的截圖')
                 with LOCK:
-                    if not -3000<=time.time()*1000-stamp<60000 or stamp<=cameras.get(i,(0,))[0]:
+                    if not -3000<=time.time()*1000-stamp<(22000 if chart else 60000) or stamp<=store.get(i,(0,))[0]:
                         raise ValueError('影像過期或時間錯誤')
-                    cameras[i]=(stamp,buf.getvalue())
+                    store[i]=(stamp,buf.getvalue())
                 return self.js(200,{'ok':True})
             if path=='/api/config':
                 c=config_check(json.loads(self.body(32768)))
