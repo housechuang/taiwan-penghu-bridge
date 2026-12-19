@@ -16,7 +16,6 @@ async function cloud(t){
   const cached=frames.find(f=>f.t===t);
   if(cached)return cached;
   const image=new Image();image.src='/cloud/'+t+'.jpg';await image.decode();
-  const raw=image;
   const canvas=document.createElement('canvas');canvas.width=640;canvas.height=160;
   const c=canvas.getContext('2d',{willReadFrequently:true});
   // Tile 5/26/13, center 119.9 E, 23.65 N.
@@ -26,7 +25,7 @@ async function cloud(t){
     const l=d[i];d[i]=228;d[i+1]=238;d[i+2]=248;d[i+3]=255*clamp((l-48)/164);
   }
   c.putImageData(pixels,0,0);
-  return {t,canvas,raw};
+  return {t,canvas};
 }
 async function refresh(){
   if(loading||offline||document.hidden)return;
@@ -38,8 +37,6 @@ async function refresh(){
 
     const loaded=await Promise.allSettled(data.clouds.slice(-5).map(cloud));
     frames=loaded.filter(e=>e.status==='fulfilled').map(e=>e.value);
-    const last=frames.at(-1);
-    if(last)window.latestObservation?.(last.t,last.raw);
   }catch{}finally{loading=false}
 }
 setInterval(refresh,60000);document.addEventListener('visibilitychange',refresh);
