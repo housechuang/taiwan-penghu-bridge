@@ -23,9 +23,9 @@ button{background:#19475a;color:#effaff;border:1px solid #4a788a;border-radius:8
 <span class="pill" id="clock">臺灣時間 --:--:--</span>
 <button id="home">全臺視野</button><button id="full">全螢幕</button><button id="refresh">重新連線</button>
 </div>
-<div class="sub" id="notice" style="margin:9px 0 0">資料來源連線中。位置資料超過 5 分鐘會自動移除。</div>
+<div class="sub" id="notice" style="margin:9px 0 0">資料來源連線中。位置資料超過 15 分鐘會自動移除。</div>
 </header>
-<div class="legend">✈ <span style="color:#ffd27d">飛機</span>　◆ <span style="color:#62f4d7">船舶</span><br><span id="counts">目前地圖上：0 架飛機、0 艘船舶</span><br><span id="credits">資料來源：ADSB.lol、Open Waters AIS</span></div>
+<div class="legend">✈ <span style="color:#ffd27d">飛機</span>　◆ <span style="color:#62f4d7">船舶</span><br><span id="counts">目前地圖上：0 架飛機、0 艘船舶</span><br><span id="credits">資料來源：ADSB.lol、adsb.fi、Open Waters AIS</span></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (()=>{
@@ -37,7 +37,7 @@ const $=id=>document.getElementById(id),now=()=>Date.now()/1000;
 const time=t=>new Date(t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
 function count(){ $('counts').textContent='目前地圖上：'+air.size+' 架飛機、'+sea.size+' 艘船舶';}
 function marker(kind,id,title,lat,lon,course,ts,details){
- if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<21.5||lat>26||lon<117.4||lon>122.5||!Number.isFinite(ts)||now()-ts>300||ts>now()+12)return;
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<21.5||lat>26||lon<117.4||lon>122.5||!Number.isFinite(ts)||now()-ts>900||ts>now()+12)return;
  const store=kind==='air'?air:sea,layer=kind==='air'?airLayer:seaLayer,old=store.get(id);if(old&&old.ts>ts)return;
  const color=kind==='air'?'#ffd27d':'#62f4d7';
  const shape=kind==='air'?'✈':'◆';
@@ -49,20 +49,18 @@ function marker(kind,id,title,lat,lon,course,ts,details){
 }
 let airTimer,ws,retryTimer,active=false;
 async function aircraft(){
- const centers=[[25.05,121.15],[23.65,120.85],[22.25,120.75]],seen=new Set();let total=0;
+ const centers=[[25.05,121.15],[23.65,120.85],[22.25,120.75]],seen=new Set();
+ let primaryTotal=0,backupTotal=0;
+ const rowsFrom=d=>{if(!Array.isArray(d.ac))throw Error('回傳格式不符');return d.ac.filter(a=>a.alt_baro!=='ground'&&a.hex&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)).map(a=>({a,ts:Math.min(now(),Number(d.now)||now())-(Number(a.seen_pos??a.seen)||0)}));};
  try{
   for(const [lat,lon] of centers){
-   const url='https://api.adsb.lol/v2/point/'+lat+'/'+lon+'/250';
-   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
-   if(!r.ok)throw Error('ADSB.lol HTTP '+r.status);
-   const d=await r.json();if(!Array.isArray(d.ac))throw Error('回傳格式不符');total+=d.ac.length;
-   for(const a of d.ac){if(a.alt_baro==='ground'||!a.hex||seen.has(a.hex)||!Number.isFinite(a.lat)||!Number.isFinite(a.lon))continue;seen.add(a.hex);
-    const ts=Math.min(now(),Number(d.now)||now())-(Number(a.seen_pos??a.seen)||0);
-    marker('air',a.hex,(a.flight||a.hex).trim(),a.lat,a.lon,a.track,ts,'高度：'+(Number.isFinite(a.alt_baro)?Math.round(a.alt_baro*.3048)+' m':'地面/未知')+'<br>地速：'+(Number.isFinite(a.gs)?Math.round(a.gs*1.852)+' km/h':'未知'));
-   }
+   let rows=[],primaryError='';
+   try{const u='https://api.adsb.lol/v2/point/'+lat+'/'+lon+'/250';const r=await fetch(u,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();rows=rowsFrom(d);primaryTotal+=d.ac.length;}catch(e){primaryError=e.message;}
+   if(!rows.length){const u='https://opendata.adsb.fi/api/v3/lat/'+lat+'/lon/'+lon+'/dist/250';const r=await fetch(u,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('ADSB.lol '+(primaryError||'無飛機回報')+'；adsb.fi HTTP '+r.status);const d=await r.json();rows=rowsFrom(d);backupTotal+=d.ac.length;}
+   for(const x of rows){const a=x.a;if(seen.has(a.hex))continue;seen.add(a.hex);marker('air',a.hex,(a.flight||a.hex).trim(),a.lat,a.lon,a.track,x.ts,'高度：'+(Number.isFinite(a.alt_baro)?Math.round(a.alt_baro*.3048)+' m':'未知')+'<br>地速：'+(Number.isFinite(a.gs)?Math.round(a.gs*1.852)+' km/h':'未知'));}
   }
-  $('air').textContent='飛機：三區回報 '+total+' 筆／去重 '+air.size+' 架';$('air').className='pill ok';
- }catch(e){$('air').textContent='飛機：連線失敗 '+e.message;$('air').className='pill bad';}
+  $('air').textContent='飛機：ADSB.lol '+primaryTotal+' 筆｜adsb.fi 備援 '+backupTotal+' 筆｜去重 '+air.size+' 架';$('air').className='pill '+(air.size?'ok':'warn');
+ }catch(e){$('air').textContent='飛機：部分查詢失敗；目前 '+air.size+' 架｜'+e.message;$('air').className='pill '+(air.size?'warn':'bad');}
 }
 function connectShips(){
  if(!active)return;
@@ -81,11 +79,11 @@ function connectShips(){
  ws.onerror=()=>{$('sea').textContent='船舶：WebSocket 連線錯誤';$('sea').className='pill bad';};
  ws.onclose=()=>{if(active){$('sea').textContent='船舶：已斷線，30 秒後重試';$('sea').className='pill bad';retryTimer=setTimeout(connectShips,30000);}};
 }
-function start(){active=true;clearInterval(airTimer);clearTimeout(retryTimer);if(ws)ws.close();airLayer.clearLayers();seaLayer.clearLayers();air.clear();sea.clear();count();aircraft();airTimer=setInterval(aircraft,600000);connectShips();$('notice').textContent='航機每 10 分鐘輪詢北、中、南三區；船舶使用 AIS WebSocket 訂閱全臺範圍。若來源拒絕連線，狀態會顯示錯誤，不以模擬資料代替。';}
+function start(){active=true;clearInterval(airTimer);clearTimeout(retryTimer);if(ws)ws.close();airLayer.clearLayers();seaLayer.clearLayers();air.clear();sea.clear();count();aircraft();airTimer=setInterval(aircraft,600000);connectShips();$('notice').textContent='航機每 10 分鐘輪詢北、中、南三區；ADSB.lol 無回報或查詢失敗時改用 adsb.fi 備援。位置資料保留 15 分鐘。';}
 $('home').onclick=()=>map.fitBounds(bounds,{padding:[15,15]});
 $('full').onclick=()=>!document.fullscreenElement?document.documentElement.requestFullscreen?.():document.exitFullscreen?.();
 $('refresh').onclick=start;
-setInterval(()=>{$('clock').textContent='臺灣時間 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});for(const [id,o] of air)if(now()-o.ts>300){airLayer.removeLayer(o.m);air.delete(id);}for(const [id,o] of sea)if(now()-o.ts>300){seaLayer.removeLayer(o.m);sea.delete(id);}count();},1000);
+setInterval(()=>{$('clock').textContent='臺灣時間 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});for(const [id,o] of air)if(now()-o.ts>900){airLayer.removeLayer(o.m);air.delete(id);}for(const [id,o] of sea)if(now()-o.ts>900){seaLayer.removeLayer(o.m);sea.delete(id);}count();},1000);
 start();
 })();
 </script></body></html>
