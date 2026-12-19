@@ -14,21 +14,23 @@ async function refreshShots(){
      fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
    }
    for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
-   await Promise.allSettled(list.map(async({i,at,credit})=>{
+   await Promise.allSettled(list.map(async({i,at,credit,revision})=>{
      if(remote.get(i)?.at===at||slots[i])return;
+     const existing=remote.get(i);
+     if(revision&&existing?.revision===revision){existing.at=at;return}
      const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'no-store',signal:AbortSignal.timeout(4500)});
      if(!r.ok)return;
      const img=await createImageBitmap(await r.blob());
      try{
        const source=remote.get(i)||{public:true};
-       source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
+       source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
      }finally{img.close()}
    }));
  }catch{remote.clear()}finally{polling=false;label()}
 }
 function publish(slot){
- if(!slot.onAir||slot.upload||!valid(slot,Date.now())||slot.sent===slot.at||slot.modified&&slot.lastStamp===slot.modified)return;
- const at=slot.at,i=slot.i,stamp=slot.modified||at;
+ if(!slot.onAir||slot.upload||!valid(slot,Date.now())||slot.sent===slot.at)return;
+ const at=slot.at,i=slot.i,stamp=at;
  slot.upload=(async()=>{
    const blob=await new Promise(resolve=>slot.image.toBlob(resolve,'image/jpeg',.84));
    if(!slot.onAir||slot.dead||!blob||!valid(slot,Date.now()))return;
@@ -116,11 +118,7 @@ function update(slot,canvas,modified){
  ctx.drawImage(canvas,0,0,160,90);
  const bytes=ctx.getImageData(0,0,160,90).data;
  if(!bytes.some((v,i)=>i%4!==3&&v>20))throw Error('黑畫面');
- if(slot.sample&&!bytes.some((v,i)=>v!==slot.sample[i])){
-   if(!valid(slot,Date.now()))slot.state='畫面未更新';
-   return;
- }
- slot.sample=bytes;slot.image=canvas;slot.modified=modified;slot.at=Date.now();slot.state='畫面已過期';
+ slot.image=canvas;slot.modified=modified;slot.at=Date.now();slot.state='畫面已過期';if(slot.onAir)publish(slot);
 }
 async function grab(slot){
  slot.next=Date.now()+(slot.video?3000:10000);slot.busy=true;
@@ -134,14 +132,13 @@ async function grab(slot){
      const controller=slot.controller=new AbortController();
      timer=setTimeout(()=>controller.abort(),8000);
      const r=await fetch(slot.url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
-     const modified=Date.parse(r.headers.get('Last-Modified'));
-     if(!r.ok||!Number.isFinite(modified)||modified>Date.now()+5000||Date.now()-modified>=60000||modified<slot.modified)throw Error('時間無效或已過期');
+     if(!r.ok)throw Error('讀取失敗');
      const data=await r.blob();
      if(!/^image\/(jpeg|png|webp)$/.test(data.type)||data.size>10000000)throw Error('圖片格式錯誤');
      const img=await createImageBitmap(data);
-     try{if(!slot.dead)update(slot,frame(img,img.width,img.height),modified)}finally{img.close()}
+     try{if(!slot.dead)update(slot,frame(img,img.width,img.height))}finally{img.close()}
    }
- }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取或時間無效'}
+ }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取'}
  finally{clearTimeout(timer);slot.busy=false;label()}
 }
 function tick(){

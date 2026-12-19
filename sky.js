@@ -1,3 +1,50 @@
+// Bake a plane once per source image. Inverse depth maps each screen row
+// back to the corresponding texture row. The narrow edge faces the horizon.
+window.projectTexture=function(source,sea,cells){
+ const out=document.createElement('canvas');
+ out.width=sea?620:820;out.height=sea?234:182;
+ const c=out.getContext('2d'),W=out.width,H=out.height;
+ const top=sea?312:812,bottom=sea?600:436;
+ const center=v=>sea?448-138*v:410+32*v;
+ const width=v=>top+(bottom-top)*v;
+ function point(u,v){
+   const y=v*top/(bottom*(1-v)+v*top);
+   return [center(y)+(u-.5)*width(y),H*y];
+ }
+ for(let y=0;y<H;y++){
+   const v=(y+.5)/H,w=width(v),sy=source.height*v*bottom/w;
+   c.drawImage(source,0,Math.max(0,Math.min(source.height-1,sy-.5)),source.width,1,center(v)-w/2,y,w,1);
+ }
+ function line(points,color,thickness){
+   c.beginPath();
+   points.forEach(([u,v],i)=>c[i?'lineTo':'moveTo'](...point(u,v)));
+   c.strokeStyle=color;c.lineWidth=thickness;c.stroke();
+ }
+ for(let i=1;i<(sea?3:6);i++){
+   const u=i/(sea?3:6);
+   line([[u,0],[u,1]],'#f0fffa55',1);
+ }
+ for(let i=1;i<3;i++)line([[0,i/3],[1,i/3]],'#efffff66',1);
+ line([[0,0],[1,0],[1,1],[0,1],[0,0]],'#edfffecd',2.5);
+ function mark(u,v,label){
+   const [x,y]=point(u,v);
+   c.fillStyle='#102d40';c.beginPath();c.arc(x,y,4,0,2*Math.PI);c.fill();
+   c.strokeStyle='#fffde4';c.lineWidth=1.6;c.stroke();
+   c.font='600 15px system-ui';c.lineJoin='round';c.lineWidth=3.5;
+   c.strokeStyle='#123143';c.strokeText(label,x+8,y+5);
+   c.fillStyle='#ffffed';c.fillText(label,x+8,y+5);
+ }
+ if(sea&&cells){
+   for(const i of [5,6,9,10])if(cells[i])mark(i%4/3,Math.floor(i/4)/3,cells[i][0].toFixed(1)+' m');
+ }else if(!sea){
+   // The displayed crop of zoom 5 tile (26,13), in Web Mercator.
+   const uv=(lon,lat)=>[((lon+180)/360*32-26-.30)/.70,((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*16-13-.34)/.66];
+   const taiwan=[[121.52,25.29],[121.91,25.12],[121.81,24.85],[121.86,24.59],[121.62,24.06],[121.5,23.5],[121.36,23.1],[121.17,22.75],[120.91,22.36],[120.84,21.91],[120.71,22.02],[120.59,22.37],[120.25,22.62],[120.06,23.08],[120.13,23.62],[120.32,23.99],[120.56,24.4],[120.92,24.85],[121.17,25.08],[121.52,25.29]].map(p=>uv(...p));
+   line(taiwan,'#12314bc9',3);line(taiwan,'#fffce5',1.3);
+   mark(...uv(119.57,23.57),'澎湖');mark(...uv(121.54,25.03),'臺北');
+ }
+ return out;
+};
 (()=>{
 const clamp=x=>Math.min(1,Math.max(0,x)),rad=Math.PI/180;
 let frames=[],offset=0,loading=false;
@@ -16,11 +63,11 @@ async function cloud(t){
   const cached=frames.find(f=>f.t===t);
   if(cached)return cached;
   const image=new Image();image.src='/cloud/'+t+'.jpg';await image.decode();
-  const canvas=document.createElement('canvas');canvas.width=640;canvas.height=160;
+  const canvas=document.createElement('canvas');canvas.width=820;canvas.height=182;
   const c=canvas.getContext('2d',{willReadFrequently:true});
   // Tile 5/26/13, center 119.9 E, 23.65 N.
-  c.drawImage(image,image.width*.32,image.height*.68,image.width*.66,image.height*.30,0,0,640,160);
-  const pixels=c.getImageData(0,0,640,160),d=pixels.data;
+  c.drawImage(image,image.width*.30,image.height*.34,image.width*.70,image.height*.66,0,0,820,182);
+  const pixels=c.getImageData(0,0,820,182),d=pixels.data;
   // Enhance low-contrast infrared imagery with robust luminance limits.
   const bins=new Uint32Array(256);
   for(let i=0;i<d.length;i+=4)bins[d[i]]++;
@@ -33,10 +80,10 @@ async function cloud(t){
   for(let i=0;i<d.length;i+=4){
     const v=clamp((d[i]-low)/range);
     d[i]=24+230*v;d[i+1]=65+188*v;d[i+2]=103+151*v;
-    d[i+3]=125+125*Math.abs(2*v-1);
+    d[i+3]=177+77*Math.abs(2*v-1);
   }
   c.putImageData(pixels,0,0);
-  return {t,canvas};
+  return {t,canvas:window.projectTexture(canvas,false)};
 }
 async function refresh(){
   if(loading||offline||document.hidden)return;
@@ -61,7 +108,7 @@ function mount(svg){
   layer.append(canvas);
   (sky.nextElementSibling?.localName==='foreignObject'?sky.nextElementSibling:sky).after(layer);
   const c=canvas.getContext('2d');
-  const dissolve=document.createElement('canvas');dissolve.width=640;dissolve.height=160;
+  const dissolve=document.createElement('canvas');dissolve.width=820;dissolve.height=182;
   const mix=dissolve.getContext('2d');
   let last=-100,note='',current=null,previous=null,changed=0;
   return (ms,indicate)=>{
@@ -97,15 +144,15 @@ function mount(svg){
       let k=clamp((ms-changed)/2000);k=k*k*(3-2*k);
       c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
       if(previous&&k<1){
-        mix.clearRect(0,0,640,160);
+        mix.clearRect(0,0,820,182);
         mix.globalCompositeOperation='lighter';
         mix.globalAlpha=1-k;mix.drawImage(previous.canvas,0,0);
         mix.globalAlpha=k;mix.drawImage(f.canvas,0,0);
-        c.drawImage(dissolve,0,0,1200,260);
+        c.drawImage(dissolve,155,65);
         if(k<.5)indicate?.(c,0,previous.t,valid.indexOf(previous),valid.length,1,undefined,1-2*k);
         else indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,2*k-1);
       }else{
-        c.drawImage(f.canvas,0,0,1200,260);
+        c.drawImage(f.canvas,155,65);
         indicate?.(c,0,f.t,idx,valid.length,phase%1);
       }
       status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;

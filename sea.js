@@ -24,11 +24,8 @@ function surface(feed){
   tile.width=600;tile.height=216;
   const c=tile.getContext('2d');
   if(manual){
-    for(let j=0;j<216;j++){
-      let z=j/216,w=manual.width*(1-.25*z);
-      c.drawImage(manual,(manual.width-w)/2,Math.sqrt(z)*(manual.height-1),w,1,0,j,600,1);
-    }
-    return {tile,h:1.2,dir:45,period:6};
+    c.drawImage(manual,0,0,600,216);
+    return {tile:window.projectTexture(tile,true),h:1.2,dir:45,period:6};
   }
   const cells=feed.cells.map((v,i)=>v&&[i%4,i>>2,...v]).filter(Boolean);
   const mean=f=>cells.reduce((a,v)=>a+f(v),0)/cells.length;
@@ -37,7 +34,7 @@ function surface(feed){
   const colors=[[28,84,163],[0,164,199],[29,194,169],[150,205,98],[253,197,76],[236,94,58],[160,51,110]];
   const img=c.createImageData(600,216);
   for(let j=0;j<216;j++)for(let i=0;i<600;i++){
-    let x=1.5+(i/600-.5)*(3-.75*j/216),y=3*Math.sqrt(j/216),sum=0,total=0;
+    let x=3*i/599,y=3*j/215,sum=0,total=0;
     for(const [a,b,v] of cells){
       let weight=1/(.06+(a-x)**2+(b-y)**2)**1.6;
       sum+=v*weight;total+=weight;
@@ -48,12 +45,12 @@ function surface(feed){
     img.data[idx+3]=255;
   }
   c.putImageData(img,0,0);
-  return {tile,h,dir,period};
+  return {tile:window.projectTexture(tile,true,feed.cells),h,dir,period};
 }
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
 function caption(c,dx,stamp,i,n,progress,height,alpha=1){
   const sea=height!==undefined;
-  const width=sea?432:366,top=sea?327:12;
+  const width=sea?432:366,top=sea?315:12;
   const x=1180-width+dx;
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
@@ -128,10 +125,10 @@ function mount(svg,level){
     if(prior&&blend<1&&!manual){
       const a=Math.sqrt(intensity);
       ctx.globalAlpha=a*(1-blend)/(1-a*blend);
-      ctx.drawImage(prior.tile,0,244,1200,431);
+      ctx.drawImage(prior.tile,570,367);
       ctx.globalAlpha=a*blend;
-      ctx.drawImage(map.tile,0,244,1200,431);
-    }else ctx.drawImage(map.tile,0,244,1200,431);
+      ctx.drawImage(map.tile,570,367);
+    }else ctx.drawImage(map.tile,570,367);
     ctx.strokeStyle='#f6ffed';ctx.lineCap='round';
     for(let i=0;i<235;i++){
       const z=((i*.618+ms*.000027*toward)%1+1)%1;
