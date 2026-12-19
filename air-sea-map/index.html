@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>臺灣・澎湖海空動態</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#071722;color:#e8f4f7;font-family:system-ui,"Noto Sans TC",sans-serif}
+#map{height:100%;width:100%;background:#102c3b}.top{position:absolute;z-index:1000;top:12px;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 24px));background:#071722eF;border:1px solid #376174;border-radius:14px;padding:12px 16px;box-shadow:0 8px 28px #0008}
+h1{font-size:18px;margin:0 0 8px;letter-spacing:.04em}.sub{font-size:12px;color:#a9c5d0;margin-bottom:9px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pill{font-size:12px;border-radius:20px;padding:5px 9px;background:#163545;border:1px solid #34596a}.ok{color:#8df0c5}.bad{color:#ffad9b}.warn{color:#ffd58a}
+button{background:#19475a;color:#effaff;border:1px solid #4a788a;border-radius:8px;padding:7px 10px;cursor:pointer}
+.legend{position:absolute;z-index:1000;bottom:20px;left:12px;background:#071722eF;border:1px solid #376174;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.8}
+.icon{background:transparent;border:0}.leaflet-popup-content{font-size:13px;line-height:1.55}
+@media(max-width:560px){h1{font-size:15px}.sub{font-size:11px}.top{top:8px;padding:10px}.legend{bottom:12px}}
+</style></head><body>
+<div id="map"></div>
+<header class="top">
+<h1>臺灣・澎湖海空動態</h1>
+<div class="sub">即時航機與船舶位置｜臺灣本島、澎湖、金門、馬祖及周邊海域</div>
+<div class="row">
+<span class="pill" id="air">飛機：連線準備中</span>
+<span class="pill" id="sea">船舶：連線準備中</span>
+<span class="pill" id="clock">臺灣時間 --:--:--</span>
+<button id="home">全臺視野</button><button id="full">全螢幕</button><button id="refresh">重新連線</button>
+</div>
+<div class="sub" id="notice" style="margin:9px 0 0">資料來源連線中。位置資料超過 5 分鐘會自動移除。</div>
+</header>
+<div class="legend">✈ <span style="color:#ffd27d">飛機</span>　◆ <span style="color:#62f4d7">船舶</span><br><span id="counts">目前地圖上：0 架飛機、0 艘船舶</span><br><span id="credits">資料來源：ADSB.lol、Open Waters AIS</span></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(()=>{
+const bounds=[[21.5,117.4],[26.0,122.5]],map=L.map('map',{zoomControl:true,minZoom:5,maxZoom:12});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+map.fitBounds(bounds,{padding:[15,15]});
+const airLayer=L.layerGroup().addTo(map),seaLayer=L.layerGroup().addTo(map),air=new Map(),sea=new Map();
+const $=id=>document.getElementById(id),now=()=>Date.now()/1000;
+const time=t=>new Date(t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+function count(){ $('counts').textContent='目前地圖上：'+air.size+' 架飛機、'+sea.size+' 艘船舶';}
+function marker(kind,id,title,lat,lon,course,ts,details){
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<21.5||lat>26||lon<117.4||lon>122.5||!Number.isFinite(ts)||now()-ts>300||ts>now()+12)return;
+ const store=kind==='air'?air:sea,layer=kind==='air'?airLayer:seaLayer,old=store.get(id);if(old&&old.ts>ts)return;
+ const color=kind==='air'?'#ffd27d':'#62f4d7';
+ const shape=kind==='air'?'✈':'◆';
+ const html='<div style="color:'+color+';font-size:22px;text-shadow:0 1px 4px #001">'+shape+'</div>';
+ const icon=L.divIcon({className:'icon',html,iconSize:[26,26],iconAnchor:[13,13]});
+ const popup='<b>'+String(title).replace(/[<>&"]/g,'')+'</b><br>'+time(ts)+'<br>'+lat.toFixed(4)+'°N, '+lon.toFixed(4)+'°E<br>'+details;
+ let m=old?old.m.setLatLng([lat,lon]).setIcon(icon).setPopupContent(popup):L.marker([lat,lon],{icon}).bindPopup(popup).addTo(layer);
+ store.set(id,{m,ts});count();
+}
+let airTimer,ws,retryTimer,active=false;
+async function aircraft(){
+ const centers=[[25.05,121.15],[23.65,120.85],[22.25,120.75]],seen=new Set();let total=0;
+ try{
+  for(const [lat,lon] of centers){
+   const url='https://api.adsb.lol/v2/point/'+lat+'/'+lon+'/250';
+   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(!r.ok)throw Error('ADSB.lol HTTP '+r.status);
+   const d=await r.json();if(!Array.isArray(d.ac))throw Error('回傳格式不符');total+=d.ac.length;
+   for(const a of d.ac){if(a.alt_baro==='ground'||!a.hex||seen.has(a.hex)||!Number.isFinite(a.lat)||!Number.isFinite(a.lon))continue;seen.add(a.hex);
+    const ts=Math.min(now(),Number(d.now)||now())-(Number(a.seen_pos??a.seen)||0);
+    marker('air',a.hex,(a.flight||a.hex).trim(),a.lat,a.lon,a.track,ts,'高度：'+(Number.isFinite(a.alt_baro)?Math.round(a.alt_baro*.3048)+' m':'地面/未知')+'<br>地速：'+(Number.isFinite(a.gs)?Math.round(a.gs*1.852)+' km/h':'未知'));
+   }
+  }
+  $('air').textContent='飛機：三區回報 '+total+' 筆／去重 '+air.size+' 架';$('air').className='pill ok';
+ }catch(e){$('air').textContent='飛機：連線失敗 '+e.message;$('air').className='pill bad';}
+}
+function connectShips(){
+ if(!active)return;
+ $('sea').textContent='船舶：WebSocket 連線中';$('sea').className='pill warn';
+ try{ws=new WebSocket('wss://ais.openwaters.io/v1/stream');}catch(e){$('sea').textContent='船舶：無法建立連線';$('sea').className='pill bad';return;}
+ ws.onopen=()=>{ws.send(JSON.stringify({type:'subscribe',bbox:[[21.5,117.4,26.0,122.5]],snapshot:true}));$('sea').textContent='船舶：已連線，等待資料';$('sea').className='pill warn';};
+ ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch{return}
+  if(d.type==='error'){$('sea').textContent='船舶：訂閱錯誤 '+(d.message||d.error||'未知');$('sea').className='pill bad';return;}
+  if(d.type==='ack'){$('sea').textContent='船舶：已訂閱，等待接收站';return;}
+  if(d.type!=='event'||!['PositionReport','StandardClassBPositionReport','ExtendedClassBPositionReport','LongRangeAisBroadcastMessage'].includes(d.msg_type)||d.message?.Valid===false||!Number.isFinite(d.lat)||!Number.isFinite(d.lon))return;
+  const ts=Date.parse(d.time)/1000,id=String(d.mmsi||'');if(!id)return;
+  const name=d.message?.Name||d.message?.ShipName||'MMSI '+id;
+  marker('sea',id,name+' · '+(d.source||'AIS'),d.lat,d.lon,d.message?.Cog,ts,'航速：'+(Number.isFinite(d.message?.Sog)?d.message.Sog+' 節':'未知')+'<br>航向：'+(Number.isFinite(d.message?.Cog)?d.message.Cog+'°':'未知'));
+  $('sea').textContent='船舶：接收中 '+sea.size+' 艘';$('sea').className='pill ok';
+ };
+ ws.onerror=()=>{$('sea').textContent='船舶：WebSocket 連線錯誤';$('sea').className='pill bad';};
+ ws.onclose=()=>{if(active){$('sea').textContent='船舶：已斷線，30 秒後重試';$('sea').className='pill bad';retryTimer=setTimeout(connectShips,30000);}};
+}
+function start(){active=true;clearInterval(airTimer);clearTimeout(retryTimer);if(ws)ws.close();airLayer.clearLayers();seaLayer.clearLayers();air.clear();sea.clear();count();aircraft();airTimer=setInterval(aircraft,600000);connectShips();$('notice').textContent='航機每 10 分鐘輪詢北、中、南三區；船舶使用 AIS WebSocket 訂閱全臺範圍。若來源拒絕連線，狀態會顯示錯誤，不以模擬資料代替。';}
+$('home').onclick=()=>map.fitBounds(bounds,{padding:[15,15]});
+$('full').onclick=()=>!document.fullscreenElement?document.documentElement.requestFullscreen?.():document.exitFullscreen?.();
+$('refresh').onclick=start;
+setInterval(()=>{$('clock').textContent='臺灣時間 '+new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});for(const [id,o] of air)if(now()-o.ts>300){airLayer.removeLayer(o.m);air.delete(id);}for(const [id,o] of sea)if(now()-o.ts>300){seaLayer.removeLayer(o.m);sea.delete(id);}count();},1000);
+start();
+})();
+</script></body></html>
