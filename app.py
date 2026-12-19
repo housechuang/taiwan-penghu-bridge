@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
-import os,json,threading,time,hmac,math,re,base64
+import os,json,threading,time,hmac,math,re,base64,urllib.request,urllib.error
 import traffic,marine,wind,imagery,io,snapshots
 from PIL import Image
 from sources import build_live,TZ
@@ -120,6 +120,7 @@ def image_type(b):
 # One ephemeral, authenticated snapshot per preset. Never persist camera images.
 cameras={}
 mapshots={}
+AIR_LOCK=threading.Lock(); AIR_CACHE={'at':0,'payload':None}
 def map_list():
     now=time.time_ns()//1000000
     with LOCK:
@@ -149,6 +150,44 @@ class Handler(BaseHTTPRequestHandler):
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/api/aircraft':
+            # Server-side proxy: upstream ADS-B feeds do not provide browser CORS headers.
+            with AIR_LOCK:
+                if AIR_CACHE['payload'] is not None and time.time()-AIR_CACHE['at']<45:
+                    return self.js(200,AIR_CACHE['payload'])
+                centers=[(25.05,121.15),(23.65,120.85),(22.25,120.75)]
+                aircraft={}; sources={'adsb.fi':0,'ADSB.lol':0}; errors=[]
+                for idx,(lat,lon) in enumerate(centers):
+                    rows=None
+                    urls=[
+                        ('adsb.fi',f'https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/250'),
+                        ('ADSB.lol',f'https://api.adsb.lol/v2/point/{lat}/{lon}/250')
+                    ]
+                    for source,url in urls:
+                        try:
+                            req=urllib.request.Request(url,headers={'User-Agent':'TaiwanPenghuAirSea/1.0','Accept':'application/json'})
+                            with urllib.request.urlopen(req,timeout=12) as response:
+                                data=json.loads(response.read(5*1024*1024).decode('utf-8'))
+                            if not isinstance(data.get('ac'),list):raise ValueError('API response missing ac array')
+                            rows=data['ac'];sources[source]+=len(rows)
+                            if rows:break
+                        except Exception as exc:
+                            errors.append(f'{source} {lat}: {type(exc).__name__}: {str(exc)[:100]}')
+                    if rows:
+                        for a in rows:
+                            hx=a.get('hex')
+                            try:
+                                la=float(a['lat']);lo=float(a['lon'])
+                                if not hx or not 21.5<=la<=26 or not 117.4<=lo<=122.5 or a.get('alt_baro')=='ground':continue
+                                seen=float(a.get('seen_pos',a.get('seen',0)) or 0)
+                                ts=time.time()-max(0,seen)
+                                if hx not in aircraft or ts>aircraft[hx]['ts']:
+                                    aircraft[hx]={'hex':hx,'flight':(a.get('flight') or hx).strip(),'lat':la,'lon':lo,'track':a.get('track'),'ts':ts,'alt_baro':a.get('alt_baro'),'gs':a.get('gs')}
+                            except (TypeError,ValueError,KeyError):continue
+                    if idx<len(centers)-1:time.sleep(1.1)
+                payload={'ok':bool(aircraft),'aircraft':list(aircraft.values()),'count':len(aircraft),'sources':sources,'errors':errors,'updated_at':nowstr(),'cached_seconds':45}
+                AIR_CACHE.update(at=time.time(),payload=payload)
+                return self.js(200,payload)
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
             return self.js(200,camera_list())
