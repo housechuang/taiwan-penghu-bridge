@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
-import marine,wind,imagery,io
+import marine,wind,imagery,io,snapshots
 from PIL import Image
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
@@ -124,7 +124,8 @@ def camera_list():
     with LOCK:
         for key,(stamp,_) in list(cameras.items()):
             if now-stamp>=60000:del cameras[key]
-        return [{'i':key,'at':value[0]} for key,value in cameras.items()]
+        rows=[{'i':key,'at':value[0]} for key,value in cameras.items()]
+        return rows+[{'i':i,'at':v[0],'credit':snapshots.labels[i]+' · 直播預覽'} for i,v in snapshots.current().items() if i not in cameras]
 
 def prune_cameras():
     while True:
@@ -139,10 +140,13 @@ class Handler(BaseHTTPRequestHandler):
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
     def do_GET(self):
         path=urlsplit(self.path).path
-        if path=='/api/cameras':return self.js(200,camera_list())
+        if path=='/api/cameras':
+            if CONFIG.get('deck',72):snapshots.demand()
+            return self.js(200,camera_list())
+        if path=='/api/cloud-status':return self.js(200,snapshots.report())
         cam=re.fullmatch(r'/camera/([0-9]|1[01])/([0-9]{13})[.]jpg',path)
         if cam:
-            with LOCK:shot=cameras.get(int(cam[1]))
+            with LOCK:shot=cameras.get(int(cam[1])) or snapshots.current().get(int(cam[1]))
             if shot and shot[0]==int(cam[2]) and time.time()*1000-shot[0]<60000:
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
@@ -193,6 +197,10 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
         try:
+            cloud=re.fullmatch(r'/api/cloud/([0-9]|1[01])/(start|stop)',path)
+            if cloud:
+                snapshots.toggle(int(cloud[1]),cloud[2]=='start')
+                return self.js(200,{'ok':True})
             cam=re.fullmatch(r'/api/camera/([0-9]|1[01])/(stop|[0-9]{13})',path)
             if cam:
                 i=int(cam[1])
@@ -238,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    threading.Thread(target=snapshots.collect,daemon=True).start()
     threading.Thread(target=prune_cameras,daemon=True).start()
     threading.Thread(target=imagery.city_loop,daemon=True).start()
     threading.Thread(target=imagery.roads,daemon=True).start()

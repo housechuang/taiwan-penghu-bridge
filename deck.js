@@ -4,21 +4,26 @@ const county='https://tw.live/county/penghucounty/';
 const links=[county,county,county,'https://www.youtube.com/watch?v=qH3ov5Wez8c',county,
  'https://www.taiwan.net.tw/m1.aspx?sNo=0042331&keystring=10016','https://tw.live/travel/penghu/','https://tw.live/namr/',county,'https://tw.live/nsa/penghu/',county,'https://www.twipcam.com/cam/wra-001002'];
 const remote=new Map();
+let cloud={},cloudCheck=0;
 let nextPoll=0,polling=false,offlineIndex=-1,liveCount=0,paused=false;
 async function refreshShots(){
  polling=true;nextPoll=Date.now()+3000;
  try{
    const res=await fetch('/api/cameras',{cache:'no-store',signal:AbortSignal.timeout(4500)});
    const list=await res.json();
+   if(Date.now()>=cloudCheck){
+     cloudCheck=Date.now()+10000;
+     fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
+   }
    for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
-   await Promise.allSettled(list.map(async({i,at})=>{
+   await Promise.allSettled(list.map(async({i,at,credit})=>{
      if(remote.get(i)?.at===at||slots[i])return;
      const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'no-store',signal:AbortSignal.timeout(4500)});
      if(!r.ok)return;
      const img=await createImageBitmap(await r.blob());
      try{
        const source=remote.get(i)||{public:true};
-       source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
+       source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
      }finally{img.close()}
    }));
  }catch{remote.clear()}finally{polling=false;label()}
@@ -42,6 +47,15 @@ async function withdraw(i,slot){
    remote.delete(i);text('publishStatus',names[i]+' 已撤下公開截圖');
  }catch(e){text('publishStatus','撤下失敗 · '+e.message)}
 }
+for(const action of ['start','stop'])$('cloud'+action).onclick=async()=>{
+ const i=+$('place').value;
+ if(!(i in cloud))return text('publishStatus','此地點尚未接入雲端');
+ try{
+   await post('/api/cloud/'+i+'/'+action,'');
+   cloudCheck=0;nextPoll=0;
+   text('publishStatus',names[i]+(action==='start'?' 已恢復雲端擷取':' 已暫停雲端擷取'));
+ }catch(e){text('publishStatus',e.message)}
+};
 $('publishShot').onclick=()=>{
  const i=+$('place').value,slot=slots[i];
  if(!valid(slot,Date.now()))return text('publishStatus','離線 · 請先加入有效的即時影像');
@@ -70,15 +84,15 @@ function label(){
    }else{
      if(!ready.includes(index)||rotate)index=ready.find(i=>i>index)??ready[0];
      const slot=all[index],place=slot.place||names[index];
-     const credit=slot.public?'展演快照':slot.road?(slot.city?'臺南市政府':'高速公路局')+' · '+slot.road:slot.url?new URL(slot.url).hostname:'分頁截圖';
-     frames.unshift({owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
+     const credit=slot.public?(slot.credit||'展演快照'):slot.road?(slot.city?'臺南市政府':'高速公路局')+' · '+slot.road:slot.url?new URL(slot.url).hostname:'分頁截圖';
+     frames.unshift({preview:!!slot.credit,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
      liveCount++;
    }
    since=t;
  }
  const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+' · 截取 '+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
- text('roadStatus','臺灣端有效路況快照 '+[...extras.values()].filter(x=>valid(x,t)).length+' 處\n'+names.map((name,i)=>name+'　'+(ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:''))).join('\n'));
+ text('roadStatus','臺灣端有效路況快照 '+[...extras.values()].filter(x=>valid(x,t)).length+' 處\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?'雲端 '+localTime(all[i].at).slice(11):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
 function dispose(slot){
  if(!slot)return;
@@ -379,7 +393,7 @@ function drawCard(c,f,x,y,w,h,opacity,t){
    c.globalAlpha=fade;c.textBaseline='middle';c.fillStyle='#fffff5';c.font='600 '+size+'px system-ui';
    c.fillText(f.place,w*.075,top+size*.85,w*.855);
    c.font='500 '+size*.74+'px system-ui';c.fillStyle='#ffe0a1';
-   c.fillText('截取 '+localTime(f.at),w*.075,top+size*2.05,w*.86);
+   c.fillText((f.preview?'直播預覽 ':'截取 ')+localTime(f.at),w*.075,top+size*2.05,w*.86);
  }
  c.restore();
 }
