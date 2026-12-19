@@ -50,7 +50,7 @@ function surface(feed){
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
 function caption(c,dx,stamp,i,n,progress,height,alpha=1){
   const sea=height!==undefined;
-  const width=sea?432:366,top=sea?315:12;
+  const width=sea?354:366,top=sea?315:12;
   const x=1180-width+dx;
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
@@ -61,8 +61,8 @@ function caption(c,dx,stamp,i,n,progress,height,alpha=1){
   c.font='600 18px system-ui';c.textBaseline='middle';
   c.fillText(sea?'浪況預報':'衛星雲圖',14,21);
   c.fillStyle='#ffffff';c.font='500 17px system-ui';
-  c.fillText((sea?'':'觀測 ')+date,98,21);
-  if(sea)c.fillText('平均 '+height.toFixed(1)+' m',232,21);
+  c.fillText((sea?'':'觀測 ')+date,sea?94:98,21);
+  if(sea)c.fillText('平均 '+height.toFixed(1)+' m',205,21,89);
   c.fillStyle=accent;c.textAlign='right';c.font='600 16px system-ui';
   c.fillText((i+1)+' / '+n,width-14,21);
   const w=(width-28-5*(n-1))/n;
@@ -155,7 +155,7 @@ function mount(svg,level){
     const px=-90+1380*(q-.07*air*Math.sin(t));
     set(plane,px,145+(2+27*air**1.35)*Math.sin(2*t+.2)+10*air*Math.sin(5*t),(.8+15*air**1.5)*Math.sin(2*t+.5)+4*air*Math.sin(4*t),appears?1:0);
     const sea=clamp(h/5+.2*Math.max(0,1-(v.short??mix('period'))/8)*Math.min(1,h/2));
-    set(boat,755+(420*(1-sea)**1.4+45)*(q-.085*sea*Math.sin(t))+15*sea*Math.sin(3*t),486+(2+31*sea)*Math.sin(phase)+5*sea*Math.sin(phase*2), (1+25*sea)*Math.sin(phase+.7),fade);
+    set(boat,755+(420*(1-sea)**1.4+45)*(q-.085*sea*Math.sin(t))+15*sea*Math.sin(3*t),540+(2+31*sea)*Math.sin(phase)+5*sea*Math.sin(phase*2), (1+25*sea)*Math.sin(phase+.7),fade);
   }
   frame(performance.now());host.replaceChildren(svg);host.parentElement.classList.add("layered");scene={level,frame};
 }
