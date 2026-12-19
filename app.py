@@ -144,11 +144,11 @@ def prune_cameras():
 
 class Handler(BaseHTTPRequestHandler):
     def send(self,code,body,typ='application/json; charset=utf-8',cache='no-store'):
-        self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin');self.send_header('X-Frame-Options','SAMEORIGIN');self.end_headers()
+        self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin');self.send_header('X-Frame-Options','SAMEORIGIN');\n        origin=self.headers.get('Origin','')\n        if origin in ('https://taiwan-penghu-air-sea.onrender.com','http://localhost:3000','http://127.0.0.1:3000'):\n            self.send_header('Access-Control-Allow-Origin',origin);self.send_header('Vary','Origin');self.send_header('Access-Control-Allow-Methods','GET, POST, OPTIONS');self.send_header('Access-Control-Allow-Headers','Authorization, Content-Type')\n        self.end_headers()
         try:self.wfile.write(body)
         except (BrokenPipeError,ConnectionResetError):pass
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
-    def do_GET(self):
+    def do_OPTIONS(self):\n        self.send(204,b'','text/plain; charset=utf-8')\n    def do_GET(self):
         path=urlsplit(self.path).path
         if path=='/api/aircraft':
             # Server-side proxy: upstream ADS-B feeds do not provide browser CORS headers.
