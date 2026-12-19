@@ -184,6 +184,7 @@ function mount(svg){
       }
       status+=' · '+f.view.title+' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
     }else{current=previous=null;status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
+    window.paintTraffic?.(c,ms,'air');
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}
   };
 }

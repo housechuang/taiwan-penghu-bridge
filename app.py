@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
-import marine,wind,imagery,io,snapshots
+import traffic,marine,wind,imagery,io,snapshots
 from PIL import Image
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
@@ -150,6 +150,8 @@ class Handler(BaseHTTPRequestHandler):
             if shot and shot[0]==int(cam[2]) and time.time()*1000-shot[0]<60000:
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
+        if path=='/api/traffic':return self.js(200,traffic.snapshot())
+        if path=='/traffic.js':return self.send(200,(ROOT/'traffic.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/wind':return self.js(200,wind.snapshot())
         if path=='/sky.js':return self.send(200,(ROOT/'sky.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/roads':return self.js(200,imagery.current_roads())
@@ -247,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    traffic.start()
     threading.Thread(target=snapshots.collect,daemon=True).start()
     threading.Thread(target=prune_cameras,daemon=True).start()
     threading.Thread(target=imagery.satellite,daemon=True).start()
