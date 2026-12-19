@@ -233,19 +233,33 @@ function renderer(canvas){
        if(z%9===6)disk(a.at(side,high+.07),max(1,w*1.8),'#ffca6b');
      }
    }
-   // Anchor a single legible caption beside the near edge, leaving the centre free.
-   const lead=parts.find(p=>p.hi>18&&camera.intact((p.lo+p.hi)/2));
-   if(lead){
-     const f=lead.f,z=min(lead.hi,21),p=P(camera.section(z).at(-.91));
-     const x=max(17,min(180,p[0]-244)),y=max(328,min(485,p[1]-86));
-     const fade=ease((t-f.birth)/700);
+   // Each floating caption shares its own texture's depth and surface normal.
+   for(const {lo,hi,f} of parts){
+     const z=lo+.57*(hi-lo);
+     if(!camera.intact(z))continue;
+     const section=camera.section(z);
+     const [x,y]=P(section.at(-.32));
+     const fade=ease((t-f.birth)/500)*ease((676-y)/60)*ease((83-z)/36);
+     if(!fade)continue;
+     const size=pow(19.5/z,.79);
+     const lift=9+1.8*sin(ms*.0026+f.birth*.001);
+     const stamp=f.down?'離線':(f.preview?'預覽擷取 ':'擷取 ')+new Date(f.at+28800000).toISOString().slice(5,19).replace('T',' ').replace('-','/');
      ctx.save();ctx.globalAlpha=fade;
-     ctx.fillStyle='#0b2534ea';ctx.beginPath();ctx.roundRect(x,y,231,58,6);ctx.fill();
-     ctx.fillStyle='#ffc36d';ctx.fillRect(x,y+8,3,42);
-     ctx.font='600 18px system-ui';ctx.fillStyle='#fff9e6';ctx.fillText(f.place,x+13,y+23,206);
-     ctx.fillStyle='#ffda95';ctx.font='500 14px system-ui';
-     const stamp=f.down?'離線':(f.preview?'預覽擷取 ':'截取 ')+new Date(f.at+28800000).toISOString().slice(5,19).replace('T',' ').replace('-','/');
-     ctx.fillText(stamp,x+13,y+45);ctx.restore();
+     ctx.translate(x,y);ctx.scale(size,size);ctx.rotate(-Math.atan(section.bank));
+     ctx.shadowColor='#041d30';ctx.shadowBlur=4*size;ctx.shadowOffsetY=2*size;
+     ctx.strokeStyle='#ffdf98';ctx.lineWidth=1.7;
+     ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-lift);ctx.stroke();
+     ctx.fillStyle='#ffe2a0';ctx.beginPath();ctx.arc(0,0,3,0,2*PI);ctx.fill();
+     ctx.translate(0,-lift);ctx.transform(1,-.055,.08,1,0,0);
+     ctx.textAlign='center';ctx.strokeStyle='rgba(5,24,36,.88)';
+     function caption(str,h,font,color){
+       ctx.font=font;ctx.lineWidth=3.6;
+       ctx.strokeText(str,0,h,200);
+       ctx.fillStyle=color;ctx.fillText(str,0,h,200);
+     }
+     caption(f.place,-24,'bold 21px system-ui','#fffdf3');
+     caption(stamp,-4,'600 16px system-ui','#ffdf99');
+     ctx.restore();
    }
    return camera;
  }
