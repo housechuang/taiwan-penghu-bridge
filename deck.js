@@ -38,7 +38,7 @@ function label(){
    index=ready.find(i=>i>index)??ready[0]??-1;since=t;
  }
  const slot=selected=all[index];
- const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)||$('roadExtras').checked?'等待有效快照':'尚未設定快照來源'):slot.sat?'無有效監視器截圖 · 衛星備援 · 日本氣象廳向日葵紅外線觀測（局部調色）':slot.road?(slot.city?'臺南市政府 · ':'高速公路局 · ')+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
+ const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)||$('roadExtras').checked?'等待有效快照':'尚未設定快照來源'):slot.sat?'無有效監視器截圖 · 衛星備援 · 日本氣象廳向日葵紅外線觀測（局部調色）':slot.road?(slot.city?'臺南市政府 · ':'高速公路局 · ')+slot.road+' · 路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
  text('deckNote',msg);text('deckCredit',msg);
  if(caption){
    caption.style.display=enabled&&slot?'':'none';
@@ -195,7 +195,17 @@ $('removeFeed').onclick=()=>{cancel();replace(+$('place').value,null);$('feedUrl
 function clearAll(){$('satBackup').checked=false;$('roadExtras').checked=false;extras.clear();cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
 $('deckReset').onclick=clearAll;
 $('deck').oninput=()=>text('deckOut',$('deck').value+'%');
-window.addEventListener('pagehide',clearAll);
+// Ending screen sharing must not disable the public sources on navigation.
+window.addEventListener('pagehide',()=>{
+ cancel();slots.forEach((slot,i)=>{dispose(slot);slots[i]=null});
+ extras.clear();selected=null;
+});
+function startPublicSources(){
+ $('satBackup').checked=true;$('roadExtras').checked=true;
+ nextRoad=0;nextLocal=0;label();
+}
+startPublicSources();
+window.addEventListener('pageshow',startPublicSources);
 document.addEventListener('visibilitychange',tick);setInterval(tick,500);
 const ns='http://www.w3.org/2000/svg';
 function layer(){
