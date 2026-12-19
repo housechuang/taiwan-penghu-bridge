@@ -50,33 +50,33 @@ function surface(feed){
   c.putImageData(img,0,0);
   return {tile,h,dir,period};
 }
-// Keep time stamps anchored to their own layer, including in projection mode.
-function indicator(svg,y,accent){
-  const node=document.createElementNS(ns,'foreignObject');
-  node.setAttribute('x',938);node.setAttribute('y',y);node.setAttribute('width',244);node.setAttribute('height',66);
-  const box=document.createElement('div');
-  box.style.cssText='background:rgba(7,32,43,.84);color:white;border-radius:8px;padding:9px 12px;font:600 17px/1.3 system-ui;font-variant-numeric:tabular-nums;letter-spacing:.3px';
-  const line=document.createElement('div'),bars=document.createElement('div');
-  line.style.cssText='display:flex;justify-content:space-between;align-items:center';
-  bars.style.cssText='display:flex;gap:5px;margin-top:8px;height:4px';
-  const name=document.createElement('span'),clock=document.createElement('span'),count=document.createElement('span');
-  count.style.color=accent;line.append(name,clock,count);box.append(line,bars);node.append(box);svg.append(node);
-  let fills=[];
-  return (title,time,i,n,progress)=>{
-    node.style.display=title?'':'none';if(!title)return;
-    if(fills.length!==n){
-      bars.replaceChildren();fills=Array.from({length:n},()=>{
-        const rail=document.createElement('div'),fill=document.createElement('div');
-        rail.style.cssText='flex:1;background:#ffffff40;overflow:hidden;border-radius:4px';
-        fill.style.cssText='height:100%;transform-origin:left;background:'+accent;
-        rail.append(fill);bars.append(rail);return fill;
-      });
-    }
-    if(name.textContent!==title)name.textContent=title;
-    if(clock.textContent!==time)clock.textContent=time;
-    if(count.textContent!==((i+1)+' / '+n))count.textContent=(i+1)+' / '+n;
-    fills.forEach((f,j)=>{f.style.transform='scaleX('+(j<i?1:j===i?.08+.92*progress:0)+')';f.style.opacity=j===i?'1':'.55'});
-  };
+// The label uses the same canvas, timestamp and horizontal offset as its picture.
+function caption(c,dx,stamp,i,n,progress,height){
+  const sea=height!==undefined;
+  const width=sea?432:366,top=sea?327:12;
+  const x=1180-width+dx;
+  if(x>=1200||x+width<=0)return;
+  const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
+  const accent=sea?'#82f5eb':'#ffdc88';
+  c.save();c.translate(x,top);c.globalAlpha=.95;
+  c.fillStyle='#0a2230';c.beginPath();c.roundRect(0,0,width,48,8);c.fill();
+  c.fillStyle=accent;c.fillRect(0,9,4,29);
+  c.font='600 18px system-ui';c.textBaseline='middle';
+  c.fillText(sea?'浪況預報':'衛星雲圖',14,21);
+  c.fillStyle='#ffffff';c.font='500 17px system-ui';
+  c.fillText((sea?'':'觀測 ')+date,98,21);
+  if(sea)c.fillText('平均 '+height.toFixed(1)+' m',232,21);
+  c.fillStyle=accent;c.textAlign='right';c.font='600 16px system-ui';
+  c.fillText((i+1)+' / '+n,width-14,21);
+  const w=(width-28-5*(n-1))/n;
+  for(let j=0;j<n;j++){
+    const left=14+j*(w+5);
+    c.fillStyle='#ffffff40';c.fillRect(left,38,w,3);
+    c.fillStyle=accent;c.globalAlpha=j===i?1:.6;
+    if(j<=i)c.fillRect(left,38,w*(j<i?1:.1+.9*progress),3);
+    c.globalAlpha=.95;
+  }
+  c.restore();
 }
 function mount(svg,level){
   const paths=[...svg.children],deck=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
@@ -104,16 +104,13 @@ function mount(svg,level){
   const set=(p,x,y,r=0,o=1)=>{
     p.setAttribute('transform','translate('+x+' '+y+') rotate('+r+')');p.setAttribute('opacity',o);
   };
-  const skyInfo=indicator(svg,17,'#ffdc88'),seaInfo=indicator(svg,316,'#82f5eb');
   let wavePhase=0,prevMs=0;
   function frame(ms){
-    paintSky?.(ms);daylight?.(ms,skyInfo);
+    paintSky?.(ms);daylight?.(ms,caption);
     if(reel.length&&intensity&&!manual){
       const phase=(ms+1500)/3000,n=reel.length,next=Math.floor(phase)%n;
       if(slot!==next){slot=next;rotateSea()}
-      const at=new Date(reel[slot].hour*1000+28800000).toISOString().slice(11,16);
-      seaInfo('浪況預報',at,slot,n,phase%1);
-    }else seaInfo('');
+    }
     const v=window.motionData||{},bad=v.typhoon?1:clamp(.6*(v.wind??severity*18)/18+.4*(v.gust??severity*28)/28);
     const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
     const cancel=clamp((v.cancel??0)/100);
@@ -142,6 +139,12 @@ function mount(svg,level){
       const dy=(1+h*2)*z*Math.sin(angle),w=(8+i%29)*(1+z);
       ctx.lineWidth=.7+z*1.7;ctx.globalAlpha=intensity*(.38+.28*Math.sin(angle))*Math.sin(Math.PI*z);
       ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+w*.5,y+dy,x+w,y);ctx.stroke();
+    }
+    if(intensity&&reel.length&&!manual&&map.stamp){
+      const sliding=prior&&blend<1;
+      const edge=Math.round(blend*1200);
+      if(sliding&&prior.stamp)caption(ctx,edge,prior.stamp,prior.i,prior.n,1,prior.h);
+      caption(ctx,sliding?edge-1200:0,map.stamp,map.i,map.n,((ms+1500)/3000)%1,map.h);
     }
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
@@ -201,6 +204,7 @@ function rotateSea(){
     }
     start=performance.now();stamp=key;
   }
+  if(!manual)map={...map,stamp:f.hour,i:slot%reel.length,n:reel.length};
   note(manual?'C 模式 · 本機海象圖試映（示意動態）':'臺澎海域 · 浪況模式預報 '+(slot%reel.length+1)+'/'+reel.length+' · '+new Date(f.hour*1000+28800000).toISOString().slice(5,16).replace('T',' ')+' 臺灣時間 · 平均浪高 '+map.h.toFixed(1)+' m · '+credit);
 }
 

@@ -100,9 +100,13 @@ function mount(svg){
         c.drawImage(f.canvas,edge,0,1200,260);
         c.globalAlpha=.78*opacity;c.fillStyle='#fffce0';c.fillRect(edge-2,0,4,260);
       }else c.drawImage(f.canvas,0,0,1200,260);
-      indicate?.('衛星雲圖',taipei(f.t),idx,valid.length,phase%1);
+      if(previous&&k<1){
+        const edge=Math.round(1200*(1-k));
+        indicate?.(c,edge-1200,previous.t,valid.indexOf(previous),valid.length,1);
+        indicate?.(c,edge,f.t,idx,valid.length,phase%1);
+      }else indicate?.(c,0,f.t,idx,valid.length,phase%1);
       status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
-    }else{current=previous=null;indicate?.('');status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
+    }else{current=previous=null;status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}
   };
 }
