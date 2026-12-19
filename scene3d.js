@@ -116,25 +116,124 @@ function renderer(canvas){
      line([outer[i],outer[j]],'#fff5cf',1.7);
    }
  }
- function coast(){
-   const light=[88,8.1,190];
-   island(128,240,32,13,2);island(46,220,15,10,7);
-   island(99,207,30,23,1.5);island(75,192,22,14,2.4);
-   island(88,188,19,9,4);
-   const [x,y,z]=light;
-   frustum(x,y-4,z,2.2,1.28,12,['#fff6cf','#f6e9c7','#adb8ae','#6d8588']);
-   frustum(x,y+4,z,1.72,1.56,2.25,['#fe8961','#bf4c33','#8e3931']);
-   frustum(x,y+8,z,2.05,2.05,.8,['#2b424a','#172f38']);
-   frustum(x,y+8.8,z,1.35,1.35,2.2,['#fff2b1','#eab360','#527070']);
-   frustum(x,y+11,z,1.96,.15,1.55,['#fc8157','#bc4328','#75352b']);
-   disk([x-1,y+10,z-1.1],2.3+.9*sin(camera.seconds*3),'#fffac9');
-   for(const [a,b,c] of [[67,2.3,182],[72,2.1,180],[79,2.6,177],[98,2,184]]){
-     box(a,b,c,1.9,2,1.2,'#fff0c8','#a39f82','#e2cba5');
-     face([[a-2.25,b+2,c-1.4],[a,b+3.4,c-1.4],[a+2.25,b+2,c-1.4]],'#bd5437');
-     face([[a-2.25,b+2,c-1.4],[a,b+3.4,c-1.4],[a,b+3.4,c+1.4],[a-2.25,b+2,c+1.4]],'#eb8154');
-     box(a,b,c-1.25,.35,1.35,.1,'#34515a','#324750','#5c625e');
+ // A miniature coast, composed for the exhibition camera.
+ function tiledRoof(x,y,z,w,d,h){
+   const tip=(u,s)=>[x+w*u,y+1.65*u**6,z+d*s];
+   const ridge=u=>[x+w*u*.71,y+h+1.32*u**6,z];
+   for(let i=-6;i<6;i++){
+     const a=i/6,b=(i+1)/6;
+     face([ridge(a),ridge(b),tip(b,-1),tip(a,-1)],i%2?'#c44830':'#db643b');
+     line([tip(a,-1),tip(b,-1)],'#602e2b',2.6);
+     line([ridge(a),ridge(b)],'#ffce68',1.8);
    }
-   island(64,177,8,4,6);island(108,175,6,3,5);
+   for(const s of [-1,1]){
+     face([tip(s,-1),ridge(s),tip(s,1) ],'#863225');
+     line([tip(s,-1),ridge(s),[x+w*s*.8,y+h+2.7,z]],'#edaa53',2);
+   }
+ }
+ function hall(x,y,z,w){
+   box(x,y,z,w,6,3,'#812b24','#512e28','#e69749');
+   for(const u of [-.86,-.33,0,.33,.86]){
+     box(x+u*w,y,z-3.3,.35,6,.36,'#ff6136','#9a352c','#ffdd8b');
+     box(x+u*w,y,z-3.3,.48,.8,.55,'#ded6b0','#a28463','#fff5da');
+   }
+   tiledRoof(x,y+6,z,w+1.6,4.2,2.8);
+ }
+ function magong(){
+   // Shuncheng Gate: masonry courses around a vaulted opening and a timber pavilion.
+   island(-27,176,20,6,3);
+   box(-26,2,167,11,7,3,'#a59674','#6c6854','#d9d4af');
+   for(let j=0;j<4;j++){
+     const y=2+1.7*j;
+     line([[-37,y,164],[-15,y,164]],'#625946',.75);
+     for(let i=-36+j%2*2;i<-15;i+=4)line([[i,y,164],[i,y+1.7,164]],'#6c614a',.75);
+   }
+   const arch=[[-29,2,163.9]];
+   for(let j=0;j<=16;j++)arch.push([-26-3*cos(PI*j/16),5+3*sin(PI*j/16),163.9]);
+   arch.push([-23,2,163.9]);face(arch,'#152d34','#ecdbaf',2);
+   for(let j=-5;j<=5;j++)box(-26+j*2,9,164.5,.69,1.2,.54,'#d5c398','#8f8564','#f4ddac');
+   hall(-26,9.7,167,6.5);
+   // Tianhou Temple: double sweeping eaves, lanterns and opposing ridge ornaments.
+   island(3,175,18,6,8);
+   box(3,2,166,14,2,4,'#e1bd8c','#897963','#f5e1c7');
+   hall(3,4,166,11);
+   box(3,12,166,6,3,2,'#97412d','#713d2c','#eda458');
+   tiledRoof(3,15,166,9,3,2.7);
+   for(const s of [-1,1]){
+     line([[3+6*s,19,166],[3+4*s,22,166],[3+2*s,21,166],[3+2*s,22,166]],'#26746e',3);
+     disk([3+s*7,8.5,161],3.6,'#ff5331');
+     line([[3+s*7,8,161],[3+s*7,6.5,161]],'#f7c867',1.5);
+   }
+   disk([3,21,166],3,'#fca435');
+   box(3,9,161,2.5,1.5,.12,'#f4c963','#91372b','#663622');
+ }
+ function rainbow(){
+   island(-75,182,8,3.6,1);island(-38,182,7,4,3);
+   const bow=(u,z,h=0)=>[-57+19*u,3+11*(1-u*u)+h,z];
+   for(const z of [182,178]){
+     for(let i=0;i<28;i++){
+       const a=i/14-1,b=(i+1)/14-1;
+       line([bow(a,z),bow(b,z)],'#244352',5);
+       line([bow(a,z),bow(b,z)],['#f55269','#ff9036','#ffdc56','#86df78','#30e3de','#569bff','#c07bff'][i>>2],3.5);
+       if(i%2===0)line([bow(a,z),[-57+19*a,3,z]],'#e1f8eb',1);
+     }
+   }
+   box(-57,2.15,180,20,.86,2,'#415564','#284351','#ffda7c');
+ }
+ function xiyu(){
+   island(-96,187,22,11,9);
+   for(let i=0;i<17;i++){
+     const x=-112+i*1.92,h=6+2.7*cos(i*.4)+1.35*sin(i*2.7);
+     frustum(x,0,174+1.6*cos(i),1.26,1.15,h,['#809194','#526477','#364456','#202c39'],6);
+   }
+   const x=-98,z=179;
+   box(x,5,z,7,6,3,'#f2eed8','#bfc5bc','#fffce7');
+   frustum(x,11,z,2.75,2,12,['#fffef3','#f4efe4','#b6c8c7','#89a0a2']);
+   frustum(x,23,z,3,3,.82,['#354750','#1d343e']);
+   frustum(x,23.82,z,1.87,1.87,2.6,['#ffedab','#dd993b','#445c62']);
+   frustum(x,26.42,z,2.5,.35,2.1,['#475f65','#1d323d']);
+   line([[x,28,z],[x,30,z]],'#283943',1.6);
+   disk([x-.8,25,z-1.9],3+sin(camera.seconds*3),'#fffcc2');
+ }
+ function coast(){
+   island(128,240,32,13,2);island(99,207,30,19,1.5);
+   island(75,192,22,14,2.4);island(88,188,19,9,4);
+   // Kuibishan and Chi Islet with the curving tidal causeway.
+   island(59,171,12,12,4);island(28,171,6.8,7,2);
+   for(let i=0;i<23;i++){
+     const bank=(j,s)=>[28+1.34*j,.38,169-22*sin(PI*j/23)+s*(3.3+1.4*cos(j))];
+     face([bank(i,-1),bank(i,1),bank(i+1,1),bank(i+1,-1)],'#c69e72');
+     for(const s of [-1,1])line([bank(i,s),bank(i+1,s)],'#f9edca',1.1);
+   }
+   xiyu();rainbow();magong();
+   for(let i=0;i<19;i++)frustum(93+i*1.46,0,179+sin(i),1.1,1,5+2.3*sin(i*.48)+cos(i*3),['#7d8380','#535f68','#344957','#20343f'],6);
+ }
+ function gateway(){
+   const z=22,a=camera.section(z),r=a.width+1.12;
+   for(const side of [-1,1]){
+     const y=a.y+a.bank*r*side;
+     box(a.x+r*side*1.08,0,z+.4,r*.086,y,.52,'#71858b','#455961','#92a5a4');
+     face([a.at(side),ptBase(side,0),ptBase(side,-.4),a.at(side,-.4)],'#bdb9a9');
+     function ptBase(side,h){return [a.x+side*r*1.08,y+h,z]}
+   }
+   const pt=(u,h,d=0)=>[a.x+u*r,a.y+h+a.bank*r*u,z+d];
+   const arc=(t,k,d=0)=>pt(-cos(t)*(1+k*.16),.14+(5.5+1.14*k)*sin(t),d);
+   for(let i=0;i<48;i++){
+     const t=i*PI/48,v=(i+1)*PI/48;
+     face([arc(t,0),arc(t,0,.76),arc(v,0,.76),arc(v,0)],'#7b9aa3');
+     face([arc(t,0),arc(t,1),arc(v,1),arc(v,0)],'#fffaf0');
+     line([arc(t,1),arc(v,1)],'#68818a',1);
+   }
+   for(const s of [-1,1])box(a.x+s*r*1.08,a.y+a.bank*r*s-.44,z+.3,r*.128,1.12,.72,'#e6e8de','#79939a','#fffbed');
+   const title='澎湖跨海大橋';
+   ctx.save();ctx.fillStyle='#144986';ctx.font='bold 31px "Noto Serif CJK TC", "Songti TC", "Microsoft JhengHei",serif';
+   ctx.textAlign='center';ctx.textBaseline='middle';
+   for(let i=0;i<6;i++){
+     const t=PI/2+(i-2.5)*min(.245,1.28/r),p=camera.project(arc(t,.48)),q=camera.project(arc(t+.001,.48));
+     ctx.save();ctx.translate(...p);ctx.rotate(Math.atan2(q[1]-p[1],q[0]-p[0]));
+     ctx.fillText(title[i],0,1,29);ctx.restore();
+   }
+   ctx.restore();
  }
  function pier(z){
    const a=camera.section(z),w=a.width;
@@ -233,6 +332,7 @@ function renderer(canvas){
        if(z%9===6)disk(a.at(side,high+.07),max(1,w*1.8),'#ffca6b');
      }
    }
+   gateway();
    // Each floating caption shares its own texture's depth and surface normal.
    for(const {lo,hi,f} of parts){
      const z=lo+.57*(hi-lo);

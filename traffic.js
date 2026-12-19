@@ -24,7 +24,7 @@ async function refresh(){
  }catch{for(const k of Object.keys(names))if(!valid(feeds[k]))feeds[k]={state:'offline',auto:feeds[k]?.auto}}
  finally{
   busy=false;
-  text('trafficStatus',Object.keys(names).map(k=>label(k)+' · '+states[feeds[k]?.state]+(valid(feeds[k])?' '+clock(feeds[k].at*1000)+' · '+feeds[k].counts.join(' / '):'')).join('　／　'));
+  text('trafficStatus',Object.keys(names).map(k=>label(k)+' · '+states[feeds[k]?.state]+(valid(feeds[k])?' '+clock(feeds[k].at*1000)+' · '+(feeds[k].regional?'海峽 '+feeds[k].counts[0]+' 艘':feeds[k].counts.join(' / ')):'')).join('　／　'));
  }
 }
 const charts={},titles={air:'天空 · 航機',sea:'海面 · 船舶'};
@@ -149,7 +149,23 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
  }
 
  const f=feeds[k];
- if(!valid(f)||(!allowAPI&&!f.auto))return false;
+ if(!valid(f)||(!allowAPI&&!f.auto)){
+  if(k==='sea'&&f?.auto){
+   ctx.save();ctx.globalAlpha=.93;ctx.fillStyle='#082232df';ctx.fillRect(850,318,326,28);
+   ctx.font='600 15px system-ui';ctx.fillStyle='#acffeb';
+   ctx.fillText('臺灣海峽 · AIS '+(states[f.state==='ok'?'waiting':f.state]||'等待更新')+' ｜ 示意動畫',862,337);ctx.restore();
+  }
+  return false;
+ }
+ if(k==='sea'&&f.regional){
+  ctx.save();ctx.globalAlpha=1;ctx.drawImage(f.image,0,240);
+  const stamp=f.reported?'最新回報 '+clock(f.reported*1000):'擷取 '+clock(f.at*1000);
+  const msg='Open Waters · 臺灣海峽  '+f.counts[0]+' 艘  '+stamp;
+  ctx.font='600 15px system-ui';const width=ctx.measureText(msg).width+24;
+  ctx.fillStyle='#052c3be8';ctx.beginPath();ctx.roundRect(1176-width,316,width,31,7);ctx.fill();
+  ctx.fillStyle='#99ffeb';ctx.fillText(msg,1188-width,337);
+  ctx.restore();return true;
+ }
  const sea=k==='sea',h=sea?435:260,y=sea?240:0;
  const view=window.bridgeViewAt(ms),i=window.bridgeViews.indexOf(view);
  if(!f.counts[i])return;

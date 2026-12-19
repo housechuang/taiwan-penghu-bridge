@@ -36,7 +36,7 @@ def positions(rows,sea,now,auto=False):
             if isinstance(stamp,str):
                 dt=datetime.fromisoformat(stamp.replace(' UTC','+00:00').replace('Z','+00:00').replace(' ','T'))
                 stamp=(dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
-            if not -5<=now-stamp<=(300 if sea else 240 if auto else 60): continue
+            if not -5<=now-stamp<=(480 if sea and auto else 300 if sea else 240 if auto else 60): continue
             x=float(r['LONGITUDE' if sea else 'lon'])
             y=float(r['LATITUDE' if sea else 'lat'])
             if not (117.1<=x<=123.64 and 21.97<=y<=26.35): continue
@@ -66,6 +66,12 @@ def point(view,sea,x,y):
     px=600+(185*t if sea else -100*(1-t))+(u-.5)*(top+(bottom-top)*t)
     if 9<px<1191 and 10<t*h<h-10:return px,t*h
 
+def strait(x,y):
+    # Project a continuous strait view into the unobstructed water beside the deck.
+    u,v=(x-118.3)/3.05,(25.4-y)/3.4
+    if 0<=u<=1 and 0<=v<=1:
+        return 950-80*v+(u-.5)*(390+175*v),120+260*v
+
 def render(kind,rows,now,auto=False):
     sea=kind=='sea'
     h=435 if sea else 260
@@ -74,17 +80,20 @@ def render(kind,rows,now,auto=False):
     counts=[]
     points=list(positions(rows,sea,now,auto))
     shape=[(0,-10),(6,-2),(5,7),(-5,7),(-6,-2)] if sea else [(0,-10),(2,-3),(10,2),(10,4),(2,2),(1,6),(4,8),(4,9),(0,8),(-4,9),(-4,8),(-1,6),(-2,2),(-10,4),(-10,2),(-2,-3)]
-    for i,view in enumerate(VIEWS):
+    regional=sea and auto
+    for i,view in enumerate(VIEWS[:1] if regional else VIEWS):
         used=set()
         for x,y,angle in points:
-            p=point(view,sea,x,y)
+            p=strait(x,y) if regional else point(view,sea,x,y)
             if not p:continue
             a,b=p
-            cell=int(a/19),int(b/18)
+            cell=(int(a/25),int(b/24)) if regional else (int(a/19),int(b/18))
             if cell in used:continue
             used.add(cell)
             b+=i*h
             color='#85ffe3' if sea else '#ffdc75'
+            if regional:
+                pen.ellipse((2*a-21,2*b-21,2*a+21,2*b+21),fill='#04374dc0')
             if sea and angle is None:angle=0
             if angle is None:
                 pen.ellipse((2*a-8,2*b-8,2*a+8,2*b+8),fill=color,outline='#09253b',width=3)
@@ -94,8 +103,11 @@ def render(kind,rows,now,auto=False):
                 if sea:pen.ellipse((2*a-4,2*b-4,2*a+4,2*b+4),fill="#09253b")
         counts.append(len(used))
     if not any(counts):return {'state':'empty','at':now}
+    if regional:
+        counts*=3
+        img=img.crop((0,0,2400,h*2))
     stream=io.BytesIO()
-    img.resize((1200,h*3),Image.Resampling.LANCZOS).save(stream,'PNG')
+    img.resize((1200,h if regional else h*3),Image.Resampling.LANCZOS).save(stream,'PNG')
     return {'state':'ok','at':now,'counts':counts,'png':base64.b64encode(stream.getvalue()).decode()}
 
 # One shared request budget for the artwork and the standalone map.
@@ -137,7 +149,7 @@ def open_rows(kind):
                     rows.append(dict(a,timestamp=at-age))
             except (TypeError,ValueError):continue
         return rows,at
-    obj=read_json('https://ais.openwaters.io/v1/vessels?bbox=22.5,119.4,25.3,121.4&kind=vessel&max_age=5m&max_age_moving=5m')
+    obj=read_json('https://ais.openwaters.io/v1/vessels?bbox=22,118.3,25.4,121.35&kind=vessel&max_age=8m&max_age_moving=8m')
     rows=[]
     for feature in obj['features']:
         try:
@@ -167,7 +179,12 @@ def worker(kind,key):
                     result=saved
                 else:
                     result=render(kind,rows,time.time(),True)
-                    result.update(at=at,auto=True,ttl=240 if kind=='air' else 22)
+                    result.update(at=at,auto=True,ttl=240 if kind=='air' else 35)
+                    if kind=='sea' and result['state']=='ok':
+                        result['regional']=True
+                        times=[datetime.fromisoformat(r['AIS']['TIMESTAMP'].replace('Z','+00:00')).timestamp()
+                               for r in rows if isinstance(r['AIS']['TIMESTAMP'],str)]
+                        result['reported']=max((t for t in times if at-480<=t<=at+5),default=None)
                     if kind=='air':saved=result
             if latest[kind].get('state')!=result['state']:
                 print('traffic',kind,result['state'],result.get('counts'),flush=True)
