@@ -51,17 +51,24 @@ function marker(kind,id,title,lat,lon,course,ts,details){
 }
 let airTimer,ws,retryTimer,active=false;
 async function aircraft(){
- const centers=[[25.05,121.15],[23.65,120.85],[22.25,120.75]],seen=new Set();let fiTotal=0,lolTotal=0,errors=[];
- const parse=d=>{if(!Array.isArray(d.ac))throw Error('API 未回傳 ac 陣列');return d.ac.filter(a=>a.hex&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)&&a.alt_baro!=='ground').map(a=>({a,ts:now()-(Number(a.seen_pos??a.seen)||0)}));};
- for(const [lat,lon] of centers){let rows=[];
-  try{const u='https://opendata.adsb.fi/api/v3/lat/'+lat+'/lon/'+lon+'/dist/250';const r=await fetch(u,{mode:'cors',cache:'no-store',signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();rows=parse(d);fiTotal+=d.ac.length;}catch(e){errors.push('adsb.fi '+lat+': '+e.message);}
-  if(!rows.length){try{const u='https://api.adsb.lol/v2/point/'+lat+'/'+lon+'/250';const r=await fetch(u,{mode:'cors',cache:'no-store',signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();rows=parse(d);lolTotal+=d.ac.length;}catch(e){errors.push('ADSB.lol '+lat+': '+e.message);}}
-  for(const x of rows){const a=x.a;if(seen.has(a.hex))continue;seen.add(a.hex);marker('air',a.hex,(a.flight||a.hex).trim(),a.lat,a.lon,a.track,x.ts,'高度：'+(Number.isFinite(a.alt_baro)?Math.round(a.alt_baro*.3048)+' m':'未知')+'<br>地速：'+(Number.isFinite(a.gs)?Math.round(a.gs*1.852)+' km/h':'未知'));}
-  await new Promise(r=>setTimeout(r,1100));
+ try{
+  const r=await fetch('https://taiwan-penghu-bridge.onrender.com/api/aircraft',{cache:'no-store',signal:AbortSignal.timeout(30000)});
+  if(!r.ok)throw Error('雲端代理 HTTP '+r.status);
+  const d=await r.json();
+  if(!d.ok&&!d.count)throw Error((d.errors||[]).slice(0,3).join('；')||'上游目前沒有飛機資料');
+  for(const a of (d.aircraft||[])){
+   marker('air',a.hex,a.flight,a.lat,a.lon,a.track,a.ts,
+    '高度：'+(Number.isFinite(a.alt_baro)?Math.round(a.alt_baro*.3048)+' m':'未知')+
+    '<br>地速：'+(Number.isFinite(a.gs)?Math.round(a.gs*1.852)+' km/h':'未知'));
+  }
+  $('air').textContent='飛機：雲端代理接收 '+(d.count||0)+' 架｜adsb.fi '+(d.sources?.['adsb.fi']||0)+' 筆｜ADSB.lol '+(d.sources?.['ADSB.lol']||0)+' 筆';
+  $('air').className='pill '+(d.count?'ok':'warn');
+  $('notice').textContent='飛機資料由 Render 雲端代理接收，避開瀏覽器 CORS 限制；伺服器快取約 45 秒。更新時間：'+d.updated_at;
+ }catch(e){
+  $('air').textContent='飛機：雲端代理接收失敗｜'+e.message;
+  $('air').className='pill bad';
+  $('notice').textContent='飛機資料目前無法取得。請稍後重新連線；若持續失敗，請檢查 Render 後端服務日誌。';
  }
- if(seen.size){$('air').textContent='飛機：adsb.fi '+fiTotal+' 筆｜ADSB.lol '+lolTotal+' 筆｜去重 '+air.size+' 架';$('air').className='pill ok';}
- else{$('air').textContent='飛機：目前無可用資料｜'+(errors[0]||'三區皆無飛機回報');$('air').className='pill bad';}
- if(errors.length)$('notice').textContent='飛機來源診斷：'+errors.slice(0,3).join('；')+'。若出現 CORS，需改由雲端代理伺服器代抓。'
 }
 function connectShips(){
  if(!active)return;
@@ -80,7 +87,7 @@ function connectShips(){
  ws.onerror=()=>{$('sea').textContent='船舶：WebSocket 連線錯誤';$('sea').className='pill bad';};
  ws.onclose=()=>{if(active){$('sea').textContent='船舶：已斷線，30 秒後重試';$('sea').className='pill bad';retryTimer=setTimeout(connectShips,30000);}};
 }
-function start(){active=true;clearInterval(airTimer);clearTimeout(retryTimer);if(ws)ws.close();airLayer.clearLayers();seaLayer.clearLayers();air.clear();sea.clear();count();aircraft();airTimer=setInterval(aircraft,600000);connectShips();$('notice').textContent='航機每 10 分鐘輪詢北、中、南三區；優先查詢 adsb.fi，失敗或無回報時改用 ADSB.lol。位置資料保留 15 分鐘。';}
+function start(){active=true;clearInterval(airTimer);clearTimeout(retryTimer);if(ws)ws.close();airLayer.clearLayers();seaLayer.clearLayers();air.clear();sea.clear();count();aircraft();airTimer=setInterval(aircraft,60000);connectShips();$('notice').textContent='航機每 10 分鐘輪詢北、中、南三區；優先查詢 adsb.fi，失敗或無回報時改用 ADSB.lol。位置資料保留 15 分鐘。';}
 $('home').onclick=()=>map.fitBounds(bounds,{padding:[15,15]});
 $('full').onclick=()=>!document.fullscreenElement?document.documentElement.requestFullscreen?.():document.exitFullscreen?.();
 $('refresh').onclick=start;
