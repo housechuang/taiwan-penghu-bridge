@@ -127,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/wind':return self.js(200,wind.snapshot())
         if path=='/sky.js':return self.send(200,(ROOT/'sky.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/roads':return self.js(200,imagery.current_roads())
-        m=re.fullmatch(r'/road/(\d)/(\d+).jpg',path)
+        m=re.fullmatch(r'/road/(\d{1,2})/(\d+)[.]jpg',path)
         if m:
             shot=imagery.shots.get(int(m[1]))
             if shot and shot[0]==int(m[2]) and time.time()-shot[0]<60:return self.send(200,shot[2],'image/jpeg')
@@ -194,6 +194,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    threading.Thread(target=imagery.city_loop,daemon=True).start()
     threading.Thread(target=imagery.roads,daemon=True).start()
     threading.Thread(target=imagery.satellite,daemon=True).start()
     threading.Thread(target=wind.collect,daemon=True).start()

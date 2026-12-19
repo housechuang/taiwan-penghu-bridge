@@ -113,4 +113,49 @@ def roads():
                 time.sleep(90)
             time.sleep(20)
 def current_roads():
-    return [{'i':i,'place':targets[i][0],'time':stamp,'name':name} for i,(stamp,name,_) in shots.copy().items() if time.time()-stamp<60]
+    return [{'i':i,'place':city_names[i] if i>=10 else targets[i][0],'time':stamp,'name':name} for i,(stamp,name,_) in shots.copy().items() if time.time()-stamp<60]
+
+# City feeds use the public Tainan traffic dataset. Require a changed frame
+# before exposing a feed, to avoid replaying a still from an inactive camera.
+city_names={}
+def city_list():
+    raw=fetch('https://trafficopendata.tainan.gov.tw/opendata/json/cctv/latest')
+    if raw[:2]==b'\x1f\x8b':raw=gzip.decompress(raw)
+    data=json.loads(raw.decode('utf-8-sig'))
+    if isinstance(data,dict):data=next((v for v in data.values() if isinstance(v,list)),[])
+    if not data:raise ValueError('no city data')
+    print('City fields',list(data[0])[:16],flush=True)
+    options=[]
+    for row in data:
+        if not isinstance(row,dict):continue
+        d={k.lower():str(v).strip() for k,v in row.items()}
+        url=next((v for v in d.values() if v.startswith(('https://','http://'))),'')
+        host=urlsplit(url).hostname or ''
+        if not host.endswith(('.tainan.gov.tw','.tn.edu.tw')):continue
+        name=next((v for k,v in d.items() if k in ['name','location','locationdescription','cctvname','description','位置名稱','路口名稱','地點','位置'] and v),None)
+        if not name:name=next((v for v in d.values() if re.search('[路橋港街]',v) and len(v)<55),None)
+        if name and url not in [o[1] for o in options]:options.append((name,url))
+    print('City sources',len(options),[urlsplit(x[1]).hostname for x in options[:1]],flush=True)
+    return sorted(options,key=lambda x:not any(k in x[0] for k in ('機場','安平','漁港','濱海','四草','觀海','港口','黃金海岸','台17')))
+def city_loop():
+    known={};cams=[];refresh=0
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        while True:
+            try:
+                if time.time()>refresh:
+                    cams=city_list()[:5];refresh=time.time()+(43200 if cams else 1200)
+                futures=[pool.submit(read_frame,u) for n,u in cams]
+                for i,((name,url),future) in enumerate(zip(cams,futures),10):
+                    try:
+                        frame=future.result()
+                        if url in known and known[url]!=frame:
+                            city_names[i]='臺南 · '+name
+                            shots[i]=(int(time.time()),name,frame)
+                        known[url]=frame
+                    except Exception as exc:
+                        if i==10:print('City camera',type(exc).__name__,str(exc)[:80],flush=True)
+                if cams:print('City samples',len(known),flush=True)
+            except Exception as exc:
+                print('City list',type(exc).__name__,str(exc)[:90],flush=True)
+                refresh=time.time()+900
+            time.sleep(20 if cams else 300)

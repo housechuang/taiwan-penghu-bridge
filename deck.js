@@ -4,21 +4,46 @@ const extras=new Map();
 const slots=names.map(()=>null);
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
 let index=-1,since=0,caption,pending=null;
-const valid=(slot,t)=>!!slot?.image&&t-slot.at<60000&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
+const valid=(slot,t)=>!!slot?.image&&t-slot.at<(slot.sat?1800000:60000)&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
+let backup=[],selected=null;
+const zones=[['澎湖群島',119.55,23.55],['七美至臺南海域',119.86,23.17],['布袋港近海',120.12,23.38],['臺中港近海',120.47,24.28],['高雄港近海',120.26,22.55]];
+// JMA Himawari B13, Web Mercator tile z5 / 26 / 13.
+function observation(t,img,[place,lon,lat]){
+ const x=(lon+180)/360*32-26,y=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*32-13;
+ const w=img.width,h=img.height,W=w*.19,H=W*9/16;
+ const c=document.createElement('canvas');c.width=960;c.height=540;
+ const g=c.getContext('2d');
+ g.drawImage(img,x*w-W/2,y*h-H/2,W,H,0,0,960,540);
+ const pixels=g.getImageData(0,0,960,540),a=pixels.data;
+ let low=255,high=0;
+ for(let i=0;i<a.length;i+=4){low=Math.min(low,a[i]);high=Math.max(high,a[i])}
+ for(let i=0;i<a.length;i+=4){
+   const v=(a[i]-low)/Math.max(24,high-low);
+   a[i]=16+236*v;a[i+1]=58+184*v;a[i+2]=86+133*v;
+ }
+ g.putImageData(pixels,0,0);
+ return {sat:true,place,image:c,at:t*1000};
+}
+window.latestObservation=(t,img)=>{
+ if(!img||!t||backup[0]?.at===t*1000)return;
+ backup=zones.map(z=>observation(t,img,z));label();
+};
+
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
  const all=slots.concat($('roadExtras').checked?[...extras.values()]:[]);
+ if($('satBackup').checked&&!all.some(x=>valid(x,t)))all.push(...backup);
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  if(!ready.includes(index)||((s.config.roads??1)&&t-since>=3000)){
    index=ready.find(i=>i>index)??ready[0]??-1;since=t;
  }
- const slot=all[index];
- const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)||$('roadExtras').checked?'等待有效快照':'尚未設定快照來源'):slot.road?'高速公路局 · '+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
+ const slot=selected=all[index];
+ const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)||$('roadExtras').checked?'等待有效快照':'尚未設定快照來源'):slot.sat?'無有效監視器截圖 · 衛星備援 · 日本氣象廳向日葵紅外線觀測（局部調色）':slot.road?(slot.city?'臺南市政府 · ':'高速公路局 · ')+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
  text('deckNote',msg);text('deckCredit',msg);
  if(caption){
    caption.style.display=enabled&&slot?'':'none';
-   caption.firstChild.textContent=slot?(slot.place||names[index]):'';
-   caption.lastChild.textContent=slot?'截取 '+localTime(slot.at)+'（臺灣）':'';
+   caption.firstChild.textContent=slot?(slot.sat?'衛星備援 · ':'')+(slot.place||names[index]):'';
+   caption.lastChild.textContent=slot?(slot.sat?'觀測 ':'截取 ')+localTime(slot.at)+'（臺灣）':'';
  }
  text('roadStatus','臺灣端有效路況快照 '+[...extras.values()].filter(x=>valid(x,t)).length+' 處\n'+names.map((name,i)=>name+'　'+(ready.includes(i)?'已截取 '+localTime(slots[i].at).slice(11):slots[i]?.state||'未設定')).join('\n'));
 }
@@ -103,7 +128,7 @@ async function refreshRoads(){
      const img=await createImageBitmap(await r.blob());
      try{
        if(!$('roadExtras').checked)return;
-       const slot={place:row.place,road:row.name};
+       const slot={place:row.place,road:row.name,city:row.i>=10};
        update(slot,frame(img,img.width,img.height),row.time*1000);slot.at=row.time*1000;
        extras.set(row.i,slot);
      }finally{img.close()}
@@ -167,7 +192,7 @@ $('addFeed').onclick=()=>{
  }catch{text('deckStatus','請輸入 HTTPS 快照網址。')}
 };
 $('removeFeed').onclick=()=>{cancel();replace(+$('place').value,null);$('feedUrl').value='';text('deckStatus','已停止這一處來源')};
-function clearAll(){$('roadExtras').checked=false;extras.clear();cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
+function clearAll(){$('satBackup').checked=false;$('roadExtras').checked=false;extras.clear();cancel();slots.forEach((_,i)=>replace(i,null));$('feedUrl').value='';text('deckStatus','已停止所有來源並清除截圖')}
 $('deckReset').onclick=clearAll;
 $('deck').oninput=()=>text('deckOut',$('deck').value+'%');
 window.addEventListener('pagehide',clearAll);
@@ -203,7 +228,7 @@ function mount(paths){
  caption.innerHTML='<div style="font-size:21px;font-weight:600"></div><div style="color:#f7dfb0"></div>';
  node.append(caption);root.append(node);label();
  return ()=>{
-   const slot=index<slots.length?slots[index]:($('roadExtras').checked?[...extras.values()][index-slots.length]:null),alpha=(s.config.deck??72)/100;
+   const slot=selected,alpha=(s.config.deck??72)/100;
    const visible=alpha&&valid(slot,Date.now());
    for(const [p,c,node] of pieces){
      node.style.opacity=visible?alpha:0;
