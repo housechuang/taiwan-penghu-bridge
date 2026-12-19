@@ -77,7 +77,7 @@ function caption(c,dx,stamp,i,n,progress,height,alpha=1,region=""){
 }
 function mount(svg,level){
   const paths=[...svg.children],deck=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
-  const paintDeck=window.deckLayer?.mount(paths);
+
   const paintSky=window.windLayer?.mount(svg);
   const daylight=window.skyLayer?.mount(svg);
   const water=paths.find(p=>p.getAttribute('fill')==='url(#water)');
@@ -89,11 +89,12 @@ function mount(svg,level){
     let g=document.createElementNS(ns,'g');g.innerHTML=markup;paths[deck].before(g);return g;
   };
   const plane=group(planeArt),boat=group(boatArt+'<path d="M-62 14 Q-98 8 -154 20 M-65 19 Q-98 28 -123 23" fill="none" stroke="#f6f8e1" stroke-width="3" opacity=".65"/>');
-  const lines=[],waves=[],rain=[],clouds=[];
+  const paintDeck=window.deckLayer.mount(paths,null,level);
+  const waves=[],rain=[],clouds=[];
   paths.forEach((p,i)=>{
     const d=p.getAttribute('d')||'',m=d.match(/^M(-?[\d.]+)\s+(-?[\d.]+)\s+([ql])/);
     if(p.getAttribute('stroke')==='#d9e4df'&&m)rain.push([p,+m[1],+m[2]]);
-    else if(i>=deck&&d.includes(','))lines.push([p,d]);
+    else if(i>=deck)return;
     else if(m&&m[3]==='q'&&d.includes(' t'))(+m[2]>260?waves:clouds).push([p,+m[1],+m[2]]);
   });
   const severity=(10-level)/9,good=1-severity;
@@ -144,11 +145,7 @@ function mount(svg,level){
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
     for(const [p,x,y] of rain){let a=(q*2+x*.013+y*.007)%1;set(p,-65*a,145*a,0,.5*Math.sin(Math.PI*a))}
-    for(const [p,d] of lines)p.setAttribute('d',d.replace(/(-?[\d.]+),(-?[\d.]+)/g,(_,x,y)=>{
-      let u=clamp(x/1038),amp=(1.2+36*bad**1.4)*Math.sin(Math.PI*u)**.75;
-      return (+x+.22*amp*Math.sin(2*t-4.1*u+.9)).toFixed(2)+','+(+y+amp*(.76*Math.sin(2*t-3.8*u)+.24*Math.sin(4*t+2.2*u))).toFixed(2);
-    }));
-    paintDeck?.();
+    paintDeck(ms,{...v,wind:v.wind??severity*18,gust:v.gust??severity*28});
     const flight=ms/5760,run=Math.floor(flight);
     const appears=Math.floor((run+1)*(1-cancel)+.99999)>Math.floor(run*(1-cancel)+.99999);
     const px=-90+1380*(q-.07*air*Math.sin(t));
@@ -164,7 +161,7 @@ function tick(ms){
   if(scene&&ms-last>=40&&!$('exhibit').classList.contains('hidden')){last=ms;scene.frame(ms)}
 }
 requestAnimationFrame(tick);
-function reset(msg){pending++;scene=null;host.replaceChildren();host.parentElement.classList.remove("layered");note(msg)}
+function reset(msg){if(window.bridge3D)window.bridge3D.active=null;pending++;scene=null;host.replaceChildren();host.parentElement.classList.remove("layered");note(msg)}
 let nextTry=0,localFeed=null;
 async function backup(){
   try{

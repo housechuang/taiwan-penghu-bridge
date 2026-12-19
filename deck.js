@@ -220,136 +220,26 @@ startPublicSources();
 window.addEventListener('pageshow',startPublicSources);
 document.addEventListener('visibilitychange',tick);setInterval(tick,500);
 const ns='http://www.w3.org/2000/svg';
-function layer(){
- const node=document.createElementNS(ns,'foreignObject');node.setAttribute('width',1200);node.setAttribute('height',675);return node;
-}
-function mount(paths,previewFrames=null){
- const top=p=>['#b6a891','#e1cba3'].includes(p.getAttribute('fill'));
- const parts=paths.filter(top);
- const pairs=/(-?[\d.]+),(-?[\d.]+)/g;
- // Project onto the longitudinal axis, then expand each transverse section at its near edge.
- const edge=parts.flatMap(p=>Array.from(p.getAttribute('d').matchAll(pairs),m=>[+m[1]-.705*m[2],+m[2]]).slice(0,36)).sort((a,b)=>a[0]-b[0]);
- for(const p of paths.slice(paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65'))){
-   const d=p.getAttribute('d')||'';
-   if(!d.includes(',')||p.getAttribute('fill')==='#ad9d83')continue;
-   if(['#6b6657','#fff0ca'].includes(p.getAttribute('stroke')))p.style.opacity=.075;
-   p.setAttribute('d',d.replace(pairs,(_,x,y)=>{
-     x=+x;y=+y;const u=x-.705*y;
-     let j=1;while(j<edge.length-1&&edge[j][0]<u)j++;
-     const [l,a]=edge[j-1],[r,b]=edge[j],delta=Math.max(0,y-a-(u-l)*(b-a)/(r-l));
-     const k=parts.length>1?1:1.24;
-     return (x+k*delta-Math.max(0,edge[0][0]+115-u)*.73).toFixed(2)+','+(y+.34*delta).toFixed(2);
-   }));
+function mount(paths,previewFrames=null,level=8){
+ const first=paths.findIndex(p=>p.getAttribute('fill')==='#7e7e65');
+ if(first<0)throw Error('找不到橋面');
+ const node=document.createElementNS(ns,'foreignObject');
+ node.setAttribute('width',1200);node.setAttribute('height',675);
+ const canvas=document.createElement('canvas');
+ canvas.width=1200;canvas.height=675;node.append(canvas);
+ paths[first].before(node);
+ for(const [i,p] of paths.entries()){
+   if((i>=first&&p.getAttribute('fill')!=='url(#paper)')||
+      ['#8d9c85','#5f8177','#d3b68d'].includes(p.getAttribute('fill')))p.style.display='none';
  }
-
- const pieces=parts.map(p=>{
-   const node=layer(),canvas=document.createElement('canvas');canvas.width=1200;canvas.height=675;
-   node.append(canvas);p.after(node);return [p,canvas.getContext('2d'),node];
- });
- // Stable perspective stations derived once from the boundaries of each bridge section.
- const plan=pieces.map(([p])=>boundaries(p)).sort((a,b)=>a.start-b.start);
- const stations=[];
- for(const section of plan){
-   let left=section.start+5;
-   while(left<section.end-9){
-     let lo=0,hi=Math.min(420,section.end-left);
-     for(let i=0;i<10;i++){
-       const w=(lo+hi)/2;
-       if(fits(section,left,w))lo=w;else hi=w;
-     }
-     const width=lo*.94;
-     if(width<9){left+=10;continue}
-     stations.push({x:left+width/2,w:width});
-     left+=width+Math.max(3,width*.045);
-   }
- }
- const last=stations.at(-1);
- if(last)stations.push({x:plan.at(-1).end,w:1});
+ const paint=window.bridge3D.renderer(canvas);
  label();
- return ()=>{
+ return (ms=performance.now(),weather=window.motionData||{})=>{
    const t=Date.now(),alpha=previewFrames?1:(s.config.deck??72)/100;
-   const row=previewFrames||frames;
-   for(const [p,c,node] of pieces){
-     const show=alpha&&row.length;
-     node.style.opacity=show?1:0;
-     if(!show)continue;
-     c.clearRect(0,0,1200,675);c.save();c.clip(new Path2D(p.getAttribute('d')));
-     const path=boundaries(p);
-     for(const f of row){
-       if(!f.down&&(!valid(f,t)||!valid(f.owner,t)))continue;
-       const age=(t-f.birth)/3000;
-       if(age<0||age>=stations.length-1)continue;
-       const n=Math.floor(age),phase=age-n;
-       // Move the entire row together as the next frame slides in from the left.
-       const smooth=x=>x*x*(3-2*x);
-       const move=smooth(Math.min(1,phase/.32));
-       const a=stations[Math.max(0,n-1)],b=stations[n];
-       const startX=n?a.x:-b.w/2;
-       let x=startX+(b.x-startX)*move,w=a.w+(b.w-a.w)*move;
-       if(x+w/2<path.start||x-w/2>path.end)continue;
-       if(n>0&&x<path.start||x>path.end)continue;
-       if(n===0&&path.start>5)continue;
-       const near=Math.max(path.start,Math.min(path.end,n?x:b.x));
-       const left=Math.max(path.start,near-w/2),right=Math.min(path.end,near+w/2);
-       const [upper,lower]=limits(path,left,right);
-       const h=w*9/16,y=(upper+lower-h)/2;
-       const fade=Math.min(1,Math.max(0,(stations.length-1-age)*1.8));
-       drawCard(c,f,x-w/2,y,w,h,alpha*fade,t);
-     }
-     c.restore();
-   }
+   const row=previewFrames||frames.filter(f=>f.down||valid(f,t)&&valid(f.owner,t));
+   const model=paint(ms,level,row,alpha,weather);
+   if(!previewFrames)window.bridge3D.active=model;
  };
-}
-function boundaries(p){
- const pts=Array.from(p.getAttribute('d').matchAll(/(-?[\d.]+),(-?[\d.]+)/g),m=>[+m[1],+m[2]]);
- const mid=pts.length/2,top=pts.slice(0,mid),bottom=pts.slice(mid).reverse();
- // End caps join the two rails even where the bridge is broken.
- return {top:[...top,bottom.at(-1)],bottom:[top[0],...bottom],start:Math.max(0,top[0][0]),end:bottom.at(-1)[0]};
-}
-function heightAt(rail,x){
- for(let i=1;i<rail.length;i++){
-   const [l,a]=rail[i-1],[r,b]=rail[i];
-   if(x<=r)return a+(b-a)*Math.max(0,(x-l)/Math.max(.001,r-l));
- }
- return rail.at(-1)[1];
-}
-function limits(path,x,r){
- let top=0,low=675;
- for(let i=0;i<=5;i++){
-   const pos=x+(r-x)*i/5;
-   top=Math.max(top,heightAt(path.top,pos));low=Math.min(low,heightAt(path.bottom,pos));
- }
- return [top,low];
-}
-function fits(path,x,w){
- const [a,b]=limits(path,x,x+w);
- return b-a>=w*9/16+3;
-}
-function drawCard(c,f,x,y,w,h,opacity,t){
- c.save();c.translate(x,y);c.globalAlpha=opacity;
- c.fillStyle='#102f36';c.fillRect(0,0,w,h);
- if(f.down){
-   c.fillStyle='#143642';c.fillRect(0,0,w,h);
-   c.fillStyle='#b1c1bd';c.textAlign='center';c.textBaseline='middle';
-   c.font='500 '+w*.074+'px system-ui';c.fillText(f.place,w*.5,h*.32,w*.9);
-   c.fillStyle='#ffce92';c.font='600 '+w*.115+'px system-ui';c.fillText('離線',w*.5,h*.68);
-   c.restore();return;
- }
- c.drawImage(f.image,0,0,w,h);
- c.strokeStyle='#fff4da';c.lineWidth=Math.min(2,w*.013);c.strokeRect(0,0,w,h);
- const age=t-f.birth;
- const fade=Math.max(0,Math.min(1,(age-450)/550,(w-45)/50));
- if(fade>0){
-   const size=Math.min(21,w*.077),band=size*2.9;
-   const top=h-band-h*.04+Math.sin(age/640)*size*.11+(1-fade)*size*.3;
-   c.globalAlpha=fade*.88;c.fillStyle='#092631';c.fillRect(w*.035,top,w*.93,band);
-   c.fillStyle='#ffcb70';c.fillRect(w*.035,top,w*.012,band);
-   c.globalAlpha=fade;c.textBaseline='middle';c.fillStyle='#fffff5';c.font='600 '+size+'px system-ui';
-   c.fillText(f.place,w*.075,top+size*.85,w*.855);
-   c.font='500 '+size*.74+'px system-ui';c.fillStyle='#ffe0a1';
-   c.fillText((f.preview?'預覽擷取 ':'截取 ')+localTime(f.at),w*.075,top+size*2.05,w*.86);
- }
- c.restore();
 }
 // Separate, explicitly labeled motion proof. No sample frame enters the exhibition queue.
 $('showMotion').onclick=async()=>{

@@ -165,6 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             data=imagery.clouds.get(i)
             if data:return self.send(200,data,'image/jpeg','public, max-age=3600')
             return self.js(404,{'error':'frame unavailable'})
+        if path=='/scene3d.js':return self.send(200,(ROOT/'scene3d.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/deck.js':return self.send(200,(ROOT/'deck.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/wind.js':return self.send(200,(ROOT/'wind.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
