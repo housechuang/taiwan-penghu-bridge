@@ -13,7 +13,7 @@ function label(){
    index=ready.find(i=>i>index)??ready[0]??-1;since=t;
  }
  const slot=all[index];
- const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)?'等待新截圖':'尚未設定快照來源'):slot.road?'高速公路局 · '+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
+ const msg=!enabled?'橋面快照已關閉':!slot?(slots.some(Boolean)||$('roadExtras').checked?'等待有效快照':'尚未設定快照來源'):slot.road?'高速公路局 · '+slot.road+' · 國道路況快照':slot.url?'快照 · '+new URL(slot.url).hostname+' · 來源更新 '+localTime(slot.modified):'分頁截圖 · 僅本機顯示';
  text('deckNote',msg);text('deckCredit',msg);
  if(caption){
    caption.style.display=enabled&&slot?'':'none';
@@ -73,11 +73,29 @@ async function grab(slot){
  }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取或時間無效'}
  finally{clearTimeout(timer);slot.busy=false;label()}
 }
-let nextRoad=0,busy=false;
+let nextRoad=0,busy=false,nextLocal=0;
+const nearby=[['20100','國道二號大園交流道'],['20190','國道二號 1K+904'],['92010','國道二甲 1K+018']];
+async function nearbyFrame([id,place]){
+ const url='https://cctvn.freeway.gov.tw/abs2mjpg/jpg?camera='+id+'&t='+Date.now();
+ const r=await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7000)});
+ if(!r.ok||!/^image\/jpeg/.test(r.headers.get('content-type')||''))return;
+ const t=Date.now(),mtime=Date.parse(r.headers.get('Last-Modified')||r.headers.get('Date'));
+ if(!Number.isFinite(mtime)||Math.abs(t-mtime)>60000)return;
+ const img=await createImageBitmap(await r.blob());
+ try{
+   if(!$('roadExtras').checked)return;
+   const slot=extras.get(id)||{place,road:place};
+   update(slot,frame(img,img.width,img.height),mtime);extras.set(id,slot);
+ }finally{img.close()}
+}
 async function refreshRoads(){
  busy=true;nextRoad=Date.now()+6000;
  try{
    const list=await (await fetch('/api/roads',{cache:'no-store',signal:AbortSignal.timeout(5000)})).json();
+   if(!list.length&&Date.now()>=nextLocal){
+     nextLocal=Date.now()+20000;
+     await Promise.allSettled(nearby.map(nearbyFrame));
+   }
    await Promise.allSettled(list.map(async row=>{
      if(extras.get(row.i)?.at===row.time*1000)return;
      const r=await fetch('/road/'+row.i+'/'+row.time+'.jpg',{signal:AbortSignal.timeout(6000)});

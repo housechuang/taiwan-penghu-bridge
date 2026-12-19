@@ -56,10 +56,10 @@ def road_catalog():
         if not re.fullmatch(r'cctv[a-z0-9]*\.freeway\.gov\.tw',u.hostname or ''):continue
         try:lat,lon=float(d['PositionLat']),float(d['PositionLon'])
         except (ValueError,KeyError,TypeError):continue
-        cams.append((lat,lon,d.get('LocationDescription') or d.get('CCTVID'),url))
+        cams.append((lat,lon,d.get('LocationDescription') or ' '.join(filter(None,[d.get('RoadName'),d.get('LocationMile')])) or d.get('CCTVID'),url))
     if not cams:raise ValueError('no cameras')
     return [sorted((dist,str(n),url) for y,x,n,url in cams
-        if (dist:=((lat-y)**2+(.91*(lon-x))**2)**.5*111)<9)[:4] for _,lat,lon in targets]
+        if (dist:=((lat-y)**2+(.91*(lon-x))**2)**.5*111)<9)[:4] for _,lat,lon in targets[:5]]
 
 def read_frame(url):
     req=Request(url,headers={'User-Agent':'TaiwanPenghuBridge/2.10','Cache-Control':'no-cache'})
@@ -90,18 +90,27 @@ def collect_road(item):
             return
         except Exception as e:print('Road',i,type(e).__name__,str(e)[:60],flush=True)
 def roads():
-    options=None;refresh=0
+    options=[[],[],[],[],[],[],[]];refresh=0
+    for i,(num,title) in enumerate([('20100','國道二號大園交流道'),('20190','國道二號 1K+904'),('92010','國道二甲 1K+018')]):
+        options[4+i]=[(0,title,'https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera='+num)]
+    targets.extend([('國道二號 1K+904',0,0),('國道二甲 1K+018',0,0)])
     with ThreadPoolExecutor(max_workers=5) as pool:
         while True:
             try:
                 if time.time()>refresh:
-                    options=road_catalog();refresh=time.time()+86400
+                    try:
+                        found=road_catalog()
+                        options[:5]=[a or b for a,b in zip(found,options)]
+                        refresh=time.time()+86400
+                    except Exception as e:
+                        print('Road catalog unavailable',type(e).__name__,flush=True)
+                        refresh=time.time()+1800
                     print('Road candidates',[len(x) for x in options],flush=True)
                 list(pool.map(collect_road,enumerate(options)))
                 print('Fresh roads',[i for i,v in shots.copy().items() if time.time()-v[0]<60],flush=True)
             except Exception as e:
                 print('Road sources',type(e).__name__,str(e)[:80],flush=True)
                 time.sleep(90)
-            time.sleep(15)
+            time.sleep(20)
 def current_roads():
     return [{'i':i,'place':targets[i][0],'time':stamp,'name':name} for i,(stamp,name,_) in shots.copy().items() if time.time()-stamp<60]
