@@ -61,6 +61,8 @@ function mount(svg){
   layer.append(canvas);
   (sky.nextElementSibling?.localName==='foreignObject'?sky.nextElementSibling:sky).after(layer);
   const c=canvas.getContext('2d');
+  const dissolve=document.createElement('canvas');dissolve.width=640;dissolve.height=160;
+  const mix=dissolve.getContext('2d');
   let last=-100,note='',current=null,previous=null,changed=0;
   return (ms,indicate)=>{
     if(ms-last<35)return;
@@ -87,24 +89,25 @@ function mount(svg){
     const opacity=(s.config.cloud??66)/100;
     const valid=frames.filter(f=>now/1000-f.t<10800);
     if(opacity&&valid.length){
-      const phase=ms/3000,idx=Math.floor(phase)%valid.length;
+      const phase=ms/10000,idx=Math.floor(phase)%valid.length;
       const f=valid[idx];
       if(current!==f){
         previous=valid.includes(current)?current:null;current=f;changed=ms;
       }
-      let k=clamp((ms-changed)/1050);k=k*k*(3-2*k);
+      let k=clamp((ms-changed)/2000);k=k*k*(3-2*k);
       c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
       if(previous&&k<1){
-        const edge=Math.round(1200*(1-k));
-        c.drawImage(previous.canvas,edge-1200,0,1200,260);
-        c.drawImage(f.canvas,edge,0,1200,260);
-        c.globalAlpha=.78*opacity;c.fillStyle='#fffce0';c.fillRect(edge-2,0,4,260);
-      }else c.drawImage(f.canvas,0,0,1200,260);
-      if(previous&&k<1){
-        const edge=Math.round(1200*(1-k));
-        indicate?.(c,edge-1200,previous.t,valid.indexOf(previous),valid.length,1);
-        indicate?.(c,edge,f.t,idx,valid.length,phase%1);
-      }else indicate?.(c,0,f.t,idx,valid.length,phase%1);
+        mix.clearRect(0,0,640,160);
+        mix.globalCompositeOperation='lighter';
+        mix.globalAlpha=1-k;mix.drawImage(previous.canvas,0,0);
+        mix.globalAlpha=k;mix.drawImage(f.canvas,0,0);
+        c.drawImage(dissolve,0,0,1200,260);
+        if(k<.5)indicate?.(c,0,previous.t,valid.indexOf(previous),valid.length,1,undefined,1-2*k);
+        else indicate?.(c,0,f.t,idx,valid.length,phase%1,undefined,2*k-1);
+      }else{
+        c.drawImage(f.canvas,0,0,1200,260);
+        indicate?.(c,0,f.t,idx,valid.length,phase%1);
+      }
       status+=' · 日本氣象廳向日葵紅外線雲圖改作 '+taipei(f.t)+'（臺灣） '+(idx+1)+'/'+valid.length;
     }else{current=previous=null;status+=opacity?' · 衛星雲圖待更新':' · 雲圖關閉'}
     if(note!==status){note=status;text('skyNote',status);text('skyCredit',status)}

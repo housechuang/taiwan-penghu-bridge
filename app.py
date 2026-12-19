@@ -5,7 +5,8 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64
-import marine,wind,imagery
+import marine,wind,imagery,io
+from PIL import Image
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
@@ -116,6 +117,20 @@ def image_type(b):
     if b[:4]==b'RIFF' and b[8:12]==b'WEBP':return 'image/webp'
     return None
 
+# One ephemeral, authenticated snapshot per preset. Never persist camera images.
+cameras={}
+def camera_list():
+    now=time.time_ns()//1000000
+    with LOCK:
+        for key,(stamp,_) in list(cameras.items()):
+            if now-stamp>=60000:del cameras[key]
+        return [{'i':key,'at':value[0]} for key,value in cameras.items()]
+
+def prune_cameras():
+    while True:
+        time.sleep(2)
+        camera_list()
+
 class Handler(BaseHTTPRequestHandler):
     def send(self,code,body,typ='application/json; charset=utf-8',cache='no-store'):
         self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin');self.send_header('X-Frame-Options','SAMEORIGIN');self.end_headers()
@@ -124,6 +139,13 @@ class Handler(BaseHTTPRequestHandler):
     def js(self,code,obj):self.send(code,json.dumps(obj,ensure_ascii=False).encode())
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/api/cameras':return self.js(200,camera_list())
+        cam=re.fullmatch(r'/camera/([0-9]|1[01])/([0-9]{13})[.]jpg',path)
+        if cam:
+            with LOCK:shot=cameras.get(int(cam[1]))
+            if shot and shot[0]==int(cam[2]) and time.time()*1000-shot[0]<60000:
+                return self.send(200,shot[1],'image/jpeg')
+            return self.js(404,{'error':'離線'})
         if path=='/api/wind':return self.js(200,wind.snapshot())
         if path=='/sky.js':return self.send(200,(ROOT/'sky.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/roads':return self.js(200,imagery.current_roads())
@@ -171,6 +193,28 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
         try:
+            cam=re.fullmatch(r'/api/camera/([0-9]|1[01])/(stop|[0-9]{13})',path)
+            if cam:
+                i=int(cam[1])
+                if cam[2]=='stop':
+                    with LOCK:cameras.pop(i,None)
+                    return self.js(200,{'ok':True})
+                stamp=int(cam[2])
+                data=self.body(1500000)
+                if not data.startswith(b'\xff\xd8\xff'):raise ValueError('需 JPEG 截圖')
+                try:
+                    with Image.open(io.BytesIO(data),formats=['JPEG']) as im:
+                        if im.size!=(1280,720):raise ValueError('需 1280 × 720 截圖')
+                        buf=io.BytesIO()
+                        rgb=im.convert('RGB')
+                        rgb.info.clear()
+                        rgb.save(buf,'JPEG',quality=85)
+                except (Image.DecompressionBombError,OSError):raise ValueError('無效的截圖')
+                with LOCK:
+                    if not -3000<=time.time()*1000-stamp<60000 or stamp<=cameras.get(i,(0,))[0]:
+                        raise ValueError('影像過期或時間錯誤')
+                    cameras[i]=(stamp,buf.getvalue())
+                return self.js(200,{'ok':True})
             if path=='/api/config':
                 c=config_check(json.loads(self.body(32768)))
                 with LOCK:write_json(DATA/'config.json',c);CONFIG=c
@@ -194,6 +238,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:return self.js(500,{'error':'伺服器儲存失敗'})
 
 if __name__=='__main__':
+    threading.Thread(target=prune_cameras,daemon=True).start()
     threading.Thread(target=imagery.city_loop,daemon=True).start()
     threading.Thread(target=imagery.roads,daemon=True).start()
     threading.Thread(target=imagery.satellite,daemon=True).start()

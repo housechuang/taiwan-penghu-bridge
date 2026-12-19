@@ -51,14 +51,14 @@ function surface(feed){
   return {tile,h,dir,period};
 }
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
-function caption(c,dx,stamp,i,n,progress,height){
+function caption(c,dx,stamp,i,n,progress,height,alpha=1){
   const sea=height!==undefined;
   const width=sea?432:366,top=sea?327:12;
   const x=1180-width+dx;
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
   const accent=sea?'#82f5eb':'#ffdc88';
-  c.save();c.translate(x,top);c.globalAlpha=.95;
+  c.save();c.translate(x,top);c.globalAlpha=.95*alpha;
   c.fillStyle='#0a2230';c.beginPath();c.roundRect(0,0,width,48,8);c.fill();
   c.fillStyle=accent;c.fillRect(0,9,4,29);
   c.font='600 18px system-ui';c.textBaseline='middle';
@@ -72,9 +72,9 @@ function caption(c,dx,stamp,i,n,progress,height){
   for(let j=0;j<n;j++){
     const left=14+j*(w+5);
     c.fillStyle='#ffffff40';c.fillRect(left,38,w,3);
-    c.fillStyle=accent;c.globalAlpha=j===i?1:.6;
+    c.fillStyle=accent;c.globalAlpha=alpha*(j===i?1:.6);
     if(j<=i)c.fillRect(left,38,w*(j<i?1:.1+.9*progress),3);
-    c.globalAlpha=.95;
+    c.globalAlpha=.95*alpha;
   }
   c.restore();
 }
@@ -108,14 +108,14 @@ function mount(svg,level){
   function frame(ms){
     paintSky?.(ms);daylight?.(ms,caption);
     if(reel.length&&intensity&&!manual){
-      const phase=(ms+1500)/3000,n=reel.length,next=Math.floor(phase)%n;
+      const phase=(ms+5000)/10000,n=reel.length,next=Math.floor(phase)%n;
       if(slot!==next){slot=next;rotateSea()}
     }
     const v=window.motionData||{},bad=v.typhoon?1:clamp(.6*(v.wind??severity*18)/18+.4*(v.gust??severity*28)/28);
     const air=v.typhoon?1:clamp(.5*(v.strait??severity*20)/20+.3*(v.delay??severity*100)/100+.2*bad);
     const cancel=clamp((v.cancel??0)/100);
     const q=ms/5760%1,t=q*tau,fade=smooth(q/.13)*smooth((1-q)/.13);
-    const blend=smooth((ms-start)/1050);
+    const blend=smooth((ms-start)/2000);
     const mix=k=>prior?prior[k]+(map[k]-prior[k])*blend:map[k];
     const h=Math.min(5,v.wave??mix('h')),dir=mix('dir')*tau/360;
     const waveHeight=intensity?Math.min(5,mix('h')):h;
@@ -126,10 +126,11 @@ function mount(svg,level){
     ctx.clearRect(0,240,1200,435);
     ctx.globalAlpha=Math.sqrt(intensity);
     if(prior&&blend<1&&!manual){
-      const edge=Math.round(blend*1200);
-      ctx.drawImage(prior.tile,edge,244,1200,431);
-      ctx.drawImage(map.tile,edge-1200,244,1200,431);
-      ctx.fillStyle='#a6ffff';ctx.fillRect(edge-2,244,4,431);
+      const a=Math.sqrt(intensity);
+      ctx.globalAlpha=a*(1-blend)/(1-a*blend);
+      ctx.drawImage(prior.tile,0,244,1200,431);
+      ctx.globalAlpha=a*blend;
+      ctx.drawImage(map.tile,0,244,1200,431);
     }else ctx.drawImage(map.tile,0,244,1200,431);
     ctx.strokeStyle='#f6ffed';ctx.lineCap='round';
     for(let i=0;i<235;i++){
@@ -141,10 +142,8 @@ function mount(svg,level){
       ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+w*.5,y+dy,x+w,y);ctx.stroke();
     }
     if(intensity&&reel.length&&!manual&&map.stamp){
-      const sliding=prior&&blend<1;
-      const edge=Math.round(blend*1200);
-      if(sliding&&prior.stamp)caption(ctx,edge,prior.stamp,prior.i,prior.n,1,prior.h);
-      caption(ctx,sliding?edge-1200:0,map.stamp,map.i,map.n,((ms+1500)/3000)%1,map.h);
+      if(prior?.stamp&&blend<.5)caption(ctx,0,prior.stamp,prior.i,prior.n,1,prior.h,1-2*blend);
+      else caption(ctx,0,map.stamp,map.i,map.n,((ms+5000)/10000)%1,map.h,prior?.stamp?2*blend-1:1);
     }
     for(const [p,x,y] of waves)set(p,(10+6*h)*Math.sin(phase+x*.01+y*.02),(1+2*waveHeight)*Math.cos(phase+y*.02),0,.33);
     for(const [p,x] of clouds)set(p,25*Math.sin(t+x*.005),0,0,.28);
@@ -231,7 +230,7 @@ window.seaView=async(level,src,alpha,feed,value)=>{
     note(value?'海象預報待更新 · 原畫海面':'原畫海面');
   }else{
     reel=manual?[]:(feed.frames?.length?feed.frames:[feed]);
-    if(reel.length)slot=Math.floor((performance.now()+1500)/3000)%reel.length;
+    if(reel.length)slot=Math.floor((performance.now()+5000)/10000)%reel.length;
     rotateSea();
   }
   window.deckLayer?.label();host.style.opacity=alpha;
