@@ -1,0 +1,104 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>創作紀錄 · 一座不存在的橋</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f2ea;color:#163d3d;font:16px/1.65 system-ui,sans-serif}
+main{margin:auto;width:min(1320px,92vw);padding:30px 0}header,.bar,.row,form{display:flex;gap:.65rem;align-items:center;flex-wrap:wrap}header,.row{justify-content:space-between}
+header{border-bottom:1px solid #b5c3bb;padding-bottom:16px}small,.meta,header{font:13px/1.65 ui-monospace,monospace;color:#48645f;letter-spacing:.04em}
+h1{font:500 clamp(32px,4vw,55px)/1.35 "Noto Serif TC",serif;letter-spacing:.1em;margin:25px 0 8px}
+p{margin:4px 0 16px;color:#4e6460;font-size:14px}button,input,a{font:inherit;color:inherit}
+button,input{padding:8px 14px;border:1px solid #b9c9be;background:#fffef8;border-radius:5px;max-width:100%}
+button{cursor:pointer}button:hover{border-color:#226663}button[aria-pressed=true],.primary{background:#205c59;color:white;border-color:#205c59}
+.bar{margin:22px 0 18px}.bar input{margin-left:auto;width:min(100%,310px)}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));gap:24px 18px;margin:14px 0 32px}
+article{min-width:0;background:#fffef8;border:1px solid #d6ded4;border-radius:6px;overflow:hidden}
+.content{padding:14px 18px}h2{font-size:19px;margin:5px 0 9px;font-weight:600}
+.frame{padding:0;border:none;background:#173c40;display:block;width:100%;border-radius:0;cursor:zoom-in}
+img{display:block;width:100%;object-fit:contain;aspect-ratio:16/9}
+.meta{color:#356d66}.link{border:none;padding:0;font-size:14px;text-decoration:underline;text-underline-offset:3px;background:none;color:#276261}
+#letters{max-width:900px;margin:1em auto}#letters article{margin:14px 0;padding:18px 24px}
+pre{margin:.5em 0 0;font:17px/1.85 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+#gate{background:#e2ebe4;border-left:3px solid #568579;padding:22px;margin:20px 0}
+dialog{width:min(1060px,96vw);border:0;border-radius:6px;padding:14px;background:#fffef8;color:inherit}dialog::backdrop{background:#081e23de}
+dialog img{max-height:68vh;background:#142c32;margin:10px 0}dialog h2{margin:0}dialog button{padding:5px 12px}
+[hidden]{display:none!important}footer{padding:20px 0;font-size:12px;border-top:1px solid #b5c3bb}
+@media(max-width:700px){.bar input{margin:0;width:100%}button{font-size:14px}.bar{gap:6px}dialog img{aspect-ratio:auto}#letters article{padding:12px}}
+</style>
+<main><header><b>一座不存在的橋　／　臺澎連結指數</b><a href="/exhibit">返回展演畫面 ↗</a></header>
+<h1>創作紀錄</h1>
+<div class="bar"><button id="versions" aria-pressed="true">改版截圖</button><button id="texts" aria-pressed="false">對話原文</button><button id="order">由新到舊 ↓</button><input type="search" id="find" aria-label="搜尋紀錄" placeholder="搜尋版本、日期或改版內容"></div>
+<p id="intro">前 62 筆為歷史版本重現。使用各次提交的前端與重現時的資料，部分即時來源缺席，便條為示範文字。僅修改後端時，畫面可能相同。時間皆為臺灣時間。</p>
+<section id="gate" hidden><b>創作者專用</b><p>輸入展演網站的管理金鑰以查看原文與下載完整備份。關閉分頁或重新整理即重新上鎖。</p>
+<form id="login"><input type="password" autocomplete="off" required id="key" aria-label="管理金鑰" placeholder="管理金鑰"><button class="primary">查看對話原文</button></form></section>
+<div class="row"><div id="count" role="status"></div><div id="tools" hidden><button id="save">下載原文與截圖 ZIP</button> <button id="lock">上鎖</button></div></div>
+<div id="grid"></div><section id="letters" hidden></section>
+<footer>影像來源　日本氣象廳向日葵 · Open-Meteo · Météo-France · Copernicus Marine · adsb.fi · <a href="https://creativecommons.org/licenses/by-nc/4.0/">AvioADSB (CC BY-NC 4.0)</a> · ADSB.lol · <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Waters (ODbL)</a> · AISHub · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer></main>
+<dialog id="zoom"><div class="row"><h2 id="name"></h2><button id="close">關閉 ×</button></div><img id="photo" alt=""><p id="description"></p><div class="row"><button id="prev">← 上一張</button><a id="download" download>下載原圖</a><button id="next">下一張 →</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(3,'0'),url=n=>'/archive/shots/'+String(n).padStart(2,'0')+'.jpg';
+const date=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ');
+let historyRows=[],letters=null,token='',writing=false,reverse=true,visible=[],at=0,focusId=0;
+function node(parent,type,txt='',cls=''){const el=document.createElement(type);el.textContent=txt;el.className=cls;parent.append(el);return el}
+function zoom(i){
+ at=(i+visible.length)%visible.length;const v=visible[at];
+ $('name').textContent=v.version+' · '+v.title;$('photo').src=$('download').href=url(v.id);$('photo').alt=v.title;
+ $('description').textContent=(v.ref?'提交 '+date(v.date)+'　／　重現截圖 ':'改版完成截圖 ')+date(v.shot)+'　·　'+(at+1)+' / '+visible.length;
+ if(!$('zoom').open)$('zoom').showModal()
+}
+$('prev').onclick=()=>zoom(at-1);$('next').onclick=()=>zoom(at+1);$('close').onclick=()=>$('zoom').close();
+$('zoom').onkeydown=e=>{if(e.key==='ArrowLeft')zoom(at-1);if(e.key==='ArrowRight')zoom(at+1)};
+function mode(w,id=0){
+ writing=w;focusId=id;reverse=!w;$('find').value='';$('find').placeholder=w?'搜尋原文或序號':'搜尋版本、日期或改版內容';
+ $('intro').textContent=w?'依本次對話可核對的順序收錄創作者文字。保留錯字、空格與換行。未含助理回覆、圖片附件及無法核對的早期對話。原文與版本依主題對照。':intro;
+ render();window.scrollTo(0,0);if(w&&!letters)$('key').focus()
+}
+const intro=$('intro').textContent;
+function render(){
+ const q=$('find').value.trim().toLowerCase();
+ $('versions').setAttribute('aria-pressed',!writing);$('texts').setAttribute('aria-pressed',writing);
+ $('gate').hidden=!writing||!!letters;$('grid').hidden=writing;$('letters').hidden=!writing;$('tools').hidden=!letters;
+ $('order').textContent=reverse?'由新到舊 ↓':'由舊到新 ↑';$('find').disabled=$('order').disabled=writing&&!letters;
+ $('grid').replaceChildren();$('letters').replaceChildren();$('count').textContent='';
+ if(writing&&!letters)return;
+ if(writing){
+  const rows=letters.map((t,i)=>[i+1,t]).filter(([i,t])=>(pad(i)+' '+t).toLowerCase().includes(q));
+  if(reverse)rows.reverse();$('count').textContent=rows.length+' 則原文';
+  for(const [i,t] of rows){
+   const card=node($('letters'),'article');card.id='msg'+i;
+   const bar=node(card,'div','','row');node(bar,'small','原文　'+pad(i));
+   for(const v of historyRows.filter(r=>r.related===i))node(bar,'button','截圖 '+pad(v.id)+' ↗','link').onclick=()=>{visible=historyRows;zoom(v.id-1)};
+   node(card,'pre',t)
+  }
+  if(focusId){$('msg'+focusId)?.scrollIntoView({block:'center'});focusId=0}
+  return
+ }
+ visible=historyRows.filter(v=>[pad(v.id),v.title,v.version,date(v.date),v.ref].join(' ').toLowerCase().includes(q));
+ if(reverse)visible.reverse();$('count').textContent=visible.length+' 筆改版';
+ visible.forEach((v,i)=>{
+  const card=node($('grid'),'article'),f=node(card,'button','','frame'),img=node(f,'img');
+  img.loading=i<3?'eager':'lazy';img.alt='放大檢視 '+v.title;img.src=url(v.id);f.onclick=()=>zoom(i);
+  const c=node(card,'div','','content'),meta=node(c,'div','','row meta');
+  node(meta,'b',pad(v.id)+'　'+v.version);node(meta,'small',date(v.date));
+  node(c,'h2',v.title);
+  const line=node(c,'div','','row');node(line,'small',v.ref?'重現截圖':'完成截圖');
+  if(v.related)node(line,'button','原文 '+pad(v.related)+' ↗','link').onclick=()=>mode(true,v.related);
+  if(v.ref){const a=node(line,'a',v.ref.slice(0,7),'link');a.href='https://github.com/housechuang/taiwan-penghu-bridge/commit/'+v.ref;a.target='_blank';a.rel='noopener'}
+ })
+}
+$('texts').onclick=()=>mode(true);$('versions').onclick=()=>mode(false);
+$('order').onclick=()=>{reverse=!reverse;render()};$('find').oninput=render;
+async function request(suffix,key){
+ const r=await fetch('/api/archive'+suffix,{method:'POST',headers:{Authorization:'Bearer '+key},cache:'no-store'});
+ if(!r.ok)throw Error(r.status===401?'管理金鑰不正確':'暫時無法讀取紀錄');return r
+}
+$('login').onsubmit=async e=>{
+ e.preventDefault();const k=$('key').value;$('key').value='';
+ try{const r=await request('',k);letters=await r.json();token=k;render()}catch(err){$('count').textContent=err.message}
+};
+$('save').onclick=async()=>{
+ try{const r=await request('/zip',token);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='Penghu-Archive.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+ catch(err){$('count').textContent=err.message}
+};
+function lock(){token='';letters=null;$('key').value='';$('find').value='';render()}
+$('lock').onclick=lock;window.addEventListener('pagehide',lock);
+fetch('/archive/versions.json').then(r=>r.json()).then(rows=>{historyRows=rows;render()}).catch(()=>$('count').textContent='版本清單暫時無法載入，請重新整理。');
+</script></html>

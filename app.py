@@ -5,6 +5,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from collections import deque
 import os,json,threading,time,hmac,math,re,base64,urllib.request,urllib.error
+import zlib,zipfile
 import traffic,marine,wind,imagery,io,snapshots
 from PIL import Image
 from sources import build_live,TZ
@@ -194,6 +195,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send(204,b'','text/plain; charset=utf-8')
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path in ('/archive','/archive/'):
+            return self.send(200,(ROOT/'archive/index.html').read_bytes(),'text/html; charset=utf-8')
+        if path=='/archive/versions.json' or re.fullmatch(r'/archive/shots/[0-9]{2,5}\.jpg',path):
+            f=ROOT/path[1:]
+            if not f.is_file():return self.js(404,{'error':'找不到紀錄'})
+            return self.send(200,f.read_bytes(),'image/jpeg' if path.endswith('.jpg') else 'application/json','public, max-age=3600' if path.endswith('.jpg') else 'no-cache')
         if path=='/message':return self.send(200,(ROOT/'message.html').read_bytes(),'text/html; charset=utf-8')
         if path=='/message-qr.svg':return self.send(200,(ROOT/'message-qr.svg').read_bytes(),'image/svg+xml')
         if path=='/api/notes':
@@ -296,6 +303,22 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,UnicodeError,RecursionError):return self.js(400,{'error':'請填妥三個欄位，署名與收件人各限 12 字，內文限 64 字。'})
         if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
         try:
+            if path in ('/api/archive','/api/archive/zip'):
+                records=[]
+                for name in sorted(os.environ):
+                    if re.fullmatch('BRIDGE_AUTHOR_[0-9]{8}(_[0-9]+)?',name):
+                        records.extend(json.loads(zlib.decompress(base64.b64decode(os.environ[name]))))
+                if not records:return self.js(503,{'error':'原文資料尚未載入'})
+                if path=='/api/archive':return self.js(200,records)
+                out=io.BytesIO()
+                with zipfile.ZipFile(out,'w') as z:
+                    z.writestr('author.json',json.dumps(records,ensure_ascii=False,indent=2))
+                    z.writestr('author.txt','\n\n'.join(f'[{n:03d}]\n{line}' for n,line in enumerate(records,1)))
+                    z.write(ROOT/'archive/versions.json','versions.json')
+                    z.write(ROOT/'archive/README.txt','README.txt')
+                    for shot in sorted((ROOT/'archive/shots').glob('*.jpg')):
+                        z.write(shot,'shots/'+shot.name)
+                return self.send(200,out.getvalue(),'application/zip')
             if path in ('/api/notes/open','/api/notes/close','/api/notes/skip'):
                 expected=json.loads(self.body(256)).get('start') if path.endswith('/skip') else None
                 with LOCK:
