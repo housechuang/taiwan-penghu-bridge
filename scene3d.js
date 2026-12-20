@@ -16,6 +16,16 @@ const shapes=[
  [6.18,.56,.06,.23,[]],
  [6.64,.22,.03,.12,[]]
 ];
+// Shape C in projected depth, leaving the original island landing intact.
+function axis(z){
+ const old=.55*z-15;
+ if(z>=154)return old;
+ const bend=(a,b)=>ease((1/a-1/z)/(1/a-1/b));
+ const dx=z<30?-118+294*bend(15,30):
+          z<51?176-332*bend(30,51):
+          -156+(156+850*old/z)*bend(51,154);
+ return z*dx/850;
+}
 function makeModel(level,seconds,weather){
  const [half,crest,swell,flex,gaps]=shapes[level-1],stress=(10-level)/9;
  const force=weather.typhoon?1:clamp(.6*(weather.wind??stress*18)/18+.4*(weather.gust??stress*28)/28);
@@ -27,7 +37,7 @@ function makeModel(level,seconds,weather){
    const arc=sin(PI*clamp((z-14)/100));
    const strength=(.45+.97*force)*envelope;
    const shift=flex*strength*(sin(t-.105*z)+.28*sin(2*t-.14*z));
-   const x=.55*z-15-3.65*arc+shift;
+   const x=axis(z)+shift;
    const wave=swell*envelope*sin(z*.19+.52*t);
    const rise=crest*sin(PI*clamp((z-14)/84))+wave;
    const y=3.35+rise+strength*(.13+.89*stress)*sin(t-.12*z);
@@ -451,11 +461,13 @@ function renderer(canvas){
    for(let z=end;z>13;z-=3){
      const a=camera.section(z),b=camera.section(z-3);
      if(!camera.intact(z)||!camera.intact(z-3)||camera.gaps.some(([l,r])=>z>l&&z-3<r))continue;
+     const divisions=Math.ceil(105/z);
+     const rail=Array.from({length:divisions+1},(_,j)=>camera.section(z-3*j/divisions));
      for(const side of [-.974,.974]){
        const high=.78,w=42/z;
        line([a.at(side,.13),a.at(side,high)],'#254451',max(.7,w*1.6));
-       line([a.at(side,high),b.at(side,high)],'#193d49',max(1,w*2));
-       line([a.at(side,high+.03),b.at(side,high+.03)],'#f9e5b7',max(.5,w*.76));
+       line(rail.map(p=>p.at(side,high)),'#193d49',max(1,w*2));
+       line(rail.map(p=>p.at(side,high+.03)),'#f9e5b7',max(.5,w*.76));
        if(z%9===6)disk(a.at(side,high+.07),max(1,w*1.8),'#ffca6b');
      }
    }
