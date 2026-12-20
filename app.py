@@ -39,7 +39,7 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'cloud':number(c.get('cloud',66),0,100),'roads':number(c.get('roads',1),0,1),'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    return {'saturation':number(c.get('saturation',65),0,100),'cloud':number(c.get('cloud',66),0,100),'roads':number(c.get('roads',1),0,1),'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
@@ -142,6 +142,39 @@ def prune_cameras():
         camera_list()
         map_list()
 
+# Short-lived, shared playback. Only the current note leaves the server.
+NOTES=deque()
+MAIL_OPEN=False
+SENDERS={}
+def notes_status(now):
+    while NOTES and NOTES[0]['end']<=now: NOTES.popleft()
+    current=NOTES[0] if NOTES and NOTES[0]['start']<=now<NOTES[0]['start']+11 else None
+    return {'active':MAIL_OPEN,'now':now,'total':len(NOTES),'current':current}
+
+def accept_note(data,sender):
+    if not isinstance(data,dict):raise ValueError
+    note={}
+    for k,limit in (('from',12),('to',12),('message',64)):
+        v=data.get(k)
+        if not isinstance(v,str):raise ValueError
+        v=' '.join(v.split())
+        if not v or len(v)>limit or re.search(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]',v):raise ValueError
+        note[k]=v
+    with LOCK:
+        now=time.time()
+        notes_status(now)
+        if not MAIL_OPEN:return 403,{'error':'目前未開放留言。'}
+        for k in list(SENDERS):
+            if SENDERS[k]<=now:del SENDERS[k]
+        if sender in SENDERS:return 429,{'error':'請稍候再寄出下一封留言。'}
+        if len(NOTES)>=24:return 429,{'error':'目前排隊人數較多，請稍後再試。'}
+        if any(all(n[k]==v for k,v in note.items()) for n in NOTES):
+            return 409,{'error':'這封留言已經在佇列中。'}
+        start=max(now+.5,NOTES[-1]['end'] if NOTES else 0)
+        SENDERS[sender]=now+8
+        NOTES.append(dict(note,start=start,end=start+18))
+        return 201,{'wait':math.ceil(start-now)}
+
 class Handler(BaseHTTPRequestHandler):
     def send(self,code,body,typ='application/json; charset=utf-8',cache='no-store'):
         self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','strict-origin-when-cross-origin');self.send_header('X-Frame-Options','SAMEORIGIN');
@@ -156,6 +189,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send(204,b'','text/plain; charset=utf-8')
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/message':return self.send(200,(ROOT/'message.html').read_bytes(),'text/html; charset=utf-8')
+        if path=='/message-qr.svg':return self.send(200,(ROOT/'message-qr.svg').read_bytes(),'image/svg+xml')
+        if path=='/api/notes':
+            with LOCK:status=notes_status(time.time())
+            return self.js(200,status)
         if path=='/api/aircraft':
             # Server-side proxy: upstream ADS-B feeds do not provide browser CORS headers.
             with AIR_LOCK:
@@ -242,10 +280,32 @@ class Handler(BaseHTTPRequestHandler):
         if not 0<=n<=maxlen:raise ValueError('檔案或請求過大')
         return self.rfile.read(n)
     def do_POST(self):
-        global CONFIG
+        global CONFIG,MAIL_OPEN
         path=urlsplit(self.path).path
+        if path=='/api/notes':
+            if self.headers.get_content_type()!='application/json' or self.headers.get('Sec-Fetch-Site','same-origin')=='cross-site':
+                return self.js(403,{'error':'請由留言頁送出。'})
+            try:
+                sender=self.headers.get('CF-Connecting-IP') or self.headers.get('X-Forwarded-For',self.client_address[0]).split(',')[0].strip()
+                return self.js(*accept_note(json.loads(self.body(2048)),sender))
+            except (ValueError,UnicodeError,RecursionError):return self.js(400,{'error':'請填妥三個欄位，署名與收件人各限 12 字，內文限 64 字。'})
         if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
         try:
+            if path in ('/api/notes/open','/api/notes/close','/api/notes/skip'):
+                expected=json.loads(self.body(256)).get('start') if path.endswith('/skip') else None
+                with LOCK:
+                    current=notes_status(time.time())['current']
+                    if path.endswith('/skip'):
+                        if current and current['start']==expected:
+                            NOTES.popleft()
+                            for i,n in enumerate(NOTES):
+                                n['start']=time.time()+.5+i*18
+                                n['end']=n['start']+18
+                    else:
+                        MAIL_OPEN=path.endswith('/open')
+                        if not MAIL_OPEN:NOTES.clear();SENDERS.clear()
+                    status=notes_status(time.time())
+                return self.js(200,status)
             cloud=re.fullmatch(r'/api/cloud/([0-9]|1[0-3])/(start|stop)',path)
             if cloud:
                 snapshots.toggle(int(cloud[1]),cloud[2]=='start')

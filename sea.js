@@ -49,6 +49,7 @@ function surface(feed){
 }
 // The label uses the same canvas, timestamp and horizontal offset as its picture.
 function caption(c,dx,stamp,i,n,progress,height,alpha=1,region=""){
+  if(window.letterVisible)return;
   const sea=height!==undefined;
   const width=sea?354:366;
   const pos=window.labelPosition(sea?'wave':'satellite',stamp+'|'+region+'|'+i,width,65,sea?'water':'sky');
@@ -56,7 +57,7 @@ function caption(c,dx,stamp,i,n,progress,height,alpha=1,region=""){
   if(x>=1200||x+width<=0)return;
   const date=new Date((stamp+28800)*1000).toISOString().slice(5,16).replace('T',' ').replace('-','/');
   const accent=sea?'#82f5eb':'#ffdc88';
-  c.save();c.translate(x,top);c.globalAlpha=.95*alpha;
+  c.save();c.translate(x,top);c.globalAlpha=.9*alpha;window.revealLabel?.(c,width,65,alpha);
   c.fillStyle='#0a2230bf';c.beginPath();c.roundRect(0,0,width,65,8);c.fill();
   c.fillStyle=accent;c.fillRect(0,9,4,29);
   c.font='600 18px system-ui';c.textBaseline='middle';

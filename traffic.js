@@ -162,11 +162,14 @@ if(!offline){
  readCharts();setInterval(readCharts,2500);document.addEventListener('visibilitychange',readCharts);
 }
 function trafficLabel(ctx,ms,k,msg,alpha=1){
+ if(window.letterVisible)return;
+ const phase=ms%10000;
+ alpha=Math.min(alpha,phase/950,(10000-phase)/850);
  const sea=k==='sea';
  ctx.save();ctx.font='600 15px system-ui';
  const w=Math.min(372,Math.ceil(ctx.measureText(msg).width)+24);
  const p=window.labelPosition(k,Math.floor(ms/10000),sea?372:380,31,sea?'water':'sky');
- ctx.translate(p.x,p.y);ctx.globalAlpha=.94*alpha;
+ ctx.translate(p.x,p.y);ctx.globalAlpha=.9*alpha;window.revealLabel?.(ctx,w,31,alpha);
  ctx.fillStyle='#082232bf';ctx.beginPath();ctx.roundRect(0,0,w,31,7);ctx.fill();
  ctx.fillStyle=sea?'#99ffeb':'#ffdc75';ctx.fillText(msg,12,20,w-24);
  ctx.restore();

@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>寄往彼岸 · 一座不存在的橋</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7eeea;color:#183f42;font:16px/1.6 system-ui,sans-serif}main{width:min(100%,520px);margin:auto;padding:4vh 6vw 30px;padding-inline:min(6vw,32px)}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}small,header,label,output{font:12px/1.6 ui-monospace,monospace;letter-spacing:.08em}h1{font:500 34px/1.25 serif;letter-spacing:.12em;margin:20px 0 8px}svg{width:100%;display:block;margin-bottom:12px}p{font-size:14px;margin:6px 0 16px}form{background:#fffef7;padding:24px;border-radius:3px;box-shadow:0 12px 34px #1748490d}section{display:flex;gap:18px}label{display:block;flex:1;min-width:0;font-weight:600}input,textarea{font:17px/1.6 system-ui;display:block;width:100%;padding:8px 0;margin:0 0 18px;border:0;border-radius:0;border-bottom:1px solid #a2b2a9;background:none;color:#143035;outline-offset:3px}textarea{min-height:110px;resize:vertical;margin-bottom:5px}output{display:block;text-align:right}button{width:100%;padding:14px;color:white;background:#195a58;border:0;border-radius:4px;font-size:17px;letter-spacing:.12em;cursor:pointer}button:disabled{background:#637875;cursor:default}footer{margin-top:18px;font-size:12px}#reply{margin:12px 0 0;font-weight:600}#reply:empty{display:none}
+</style>
+<main><header>一座不存在的橋 <small>TAIWAN ↝ PENGHU</small></header>
+<h1>寄往彼岸</h1><p>如果有一座橋，你想把哪一句話送到對岸？</p>
+<svg viewBox="0 0 420 72" fill="none" aria-hidden="true"><path d="M0 33H420M10 40h100m170 10h126M3 58h50m245 5h55" stroke="#819d98" stroke-dasharray="4 4"/><path d="M290 33a18 18 0 0 1 36 0" stroke="#ae7850" stroke-width="4"/><path d="M75 72C411 41 62 47 308 32C105 48 457 44 186 72" fill="#fffef7" stroke="#275456"/><circle cx="95" cy="16" r="11" fill="#d98959"/></svg>
+<form id="letter"><section><label>From　寄件人<input name="from" required maxlength="12" autocomplete="off" placeholder="你的暱稱"></label><label>To　收件人<input name="to" required maxlength="12" autocomplete="off" placeholder="想念的人"></label></section>
+<label>Message　想說的話<textarea name="message" required maxlength="64" placeholder="等風小一點，我就回家。"></textarea></label><output>0 / 64</output>
+<p>送出後，三個欄位都會在公開展演畫面顯示約 11 秒。請用暱稱，避免留下聯絡方式、個資或不當內容。</p>
+<button disabled>確認展演狀態中</button><p id="reply" role="status"></p></form>
+<footer><span>臺澎連結指數</span><small>23°34′ N　119°34′ E</small></footer></main>
+<script>
+const form=document.querySelector('form'),send=form.querySelector('button'),reply=document.querySelector('#reply'),body=form.elements.message;
+body.oninput=()=>form.querySelector('output').textContent=body.value.length+' / 64';
+let busy=false,active=false,again=0;
+function draw(){
+ send.disabled=busy||!active||Date.now()<again;
+ send.textContent=busy?'寄送中…':!active?'目前未開放留言':Date.now()<again?'已寄出 ✓':'送上大橋 →';
+}
+async function check(){
+ try{const r=await fetch('/api/notes',{cache:'no-store',signal:AbortSignal.timeout(6000)});active=(await r.json()).active;draw()}
+ catch{active=false;draw();send.textContent='重新連線中…'}
+}
+form.onsubmit=async e=>{
+ e.preventDefault();if(send.disabled)return;
+ const data=Object.fromEntries(new FormData(form));
+ if(!Object.values(data).every(x=>x.trim())){reply.textContent='請填妥三個欄位。';return}
+ busy=true;draw();reply.textContent='';
+ try{
+  const r=await fetch('/api/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(8000)});
+  const result=await r.json();
+  if(!r.ok){reply.textContent=result.error;if(r.status===403)active=false;return}
+  form.reset();body.oninput();again=Date.now()+8000;setTimeout(draw,8100);
+  reply.textContent='已收到，約 '+(result.wait+2)+' 秒後，請看展演畫面。'
+ }catch{reply.textContent='連線中斷，請確認畫面後再試。'}finally{busy=false;draw()}
+};
+check();setInterval(check,6000)
+</script></html>

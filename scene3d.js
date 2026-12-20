@@ -490,6 +490,7 @@ function renderer(canvas){
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-lift);ctx.stroke();
      ctx.fillStyle='#ffe2a0';ctx.beginPath();ctx.arc(0,0,3,0,2*PI);ctx.fill();
      ctx.translate(0,-lift);ctx.transform(1,-.055,.08,1,0,0);
+     ctx.translate(-105,-50);window.revealLabel?.(ctx,210,56,fade);ctx.translate(105,50);
      ctx.textAlign='center';ctx.strokeStyle='rgba(5,24,36,.88)';
      function caption(str,h,font,color){
        ctx.font=font;ctx.lineWidth=3.6;
