@@ -1,6 +1,7 @@
 (()=>{
-const names=['澎湖機場候補櫃檯', '南海遊客中心碼頭', '七美南滬港碼頭', '北寮奎壁山摩西分海', '澎湖觀音亭海灣 B', '菓葉觀日樓', '隘門沙灘', '澎湖青灣', '內垵遊憩區', '澎湖觀音亭', '澎湖東嶼坪嶼', '隘門沙灘海象', '鎖港海灣', '澎湖觀音亭海灣 A'];
+const names=['澎湖機場候補櫃檯', '南海遊客中心碼頭', '七美南滬港碼頭', '北寮奎壁山摩西分海', '澎湖觀音亭海灣 B', '菓葉觀日樓', '隘門沙灘', '澎湖青灣', '內垵遊憩區', '澎湖觀音亭', '澎湖東嶼坪嶼', '隘門沙灘海象', '鎖港海灣', '澎湖觀音亭海灣 A','北寮風景區','澎湖天后宮正殿'];
 const links=['RIGDDp48PsU', 'nanhaifloatingpier', 'qimeipier', 'beiliaoscenicarea', 'penghuguanyintingbay', 'guoyesunrise', 'aimenbeach', 'gjhyyjyphqw2', 'neianbeach', 'phgytqj', 'dongyuping', 'penghuaimen', 'gjhyyjysghw', 'gjhyyjyphgythw1'].map(id=>'https://tw.live/cam/?id='+id);
+links.push('/live/14','/live/15');
 const remote=new Map();
 let cloud={},cloudCheck=0;
 let nextPoll=0,polling=false,offlineIndex=-1,liveCount=0,paused=false;
@@ -63,6 +64,7 @@ async function withdraw(i,slot){
 }
 for(const action of ['start','stop'])$('cloud'+action).onclick=async()=>{
  const i=+$('place').value;
+ if(action==='start'&&[14,15].includes(i)&&!confirm('請確認已獲准自動擷取並公開展演「'+names[i]+'」，且畫面無私人資訊。'))return;
  if(!(i in cloud))return text('publishStatus','此地點尚未接入雲端');
  try{
    await post('/api/cloud/'+i+'/'+action,'');
@@ -89,7 +91,7 @@ function label(){
  const all=slots.map((v,i)=>v||remote.get(i));
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
- const down=names.map((_,i)=>i).filter(i=>!ready.includes(i));
+ const down=names.map((_,i)=>i).filter(i=>!ready.includes(i)&&![14,15].includes(i));
  function makeFrame(i,birth){
    const slot=all[i],place=slot.place||names[i];
    const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
@@ -214,7 +216,7 @@ $('addLocation').onclick=()=>{
  $('place').value=String(i);$('place').onchange();$('extraPlace').value='';label();
  text('deckStatus','已選擇 '+name+'，請分享來源分頁或設定快照網址。');
 };
-[3,1,6,9,0,2,10,5,13,8,7,11,12,4].forEach(i=>$('place').add(new Option(names[i],String(i))));
+[3,1,6,9,0,2,10,5,13,8,7,11,12,4,14,15].forEach(i=>$('place').add(new Option(names[i],String(i))));
 $('place').onchange=()=>{cancel();
  const link=links[+$('place').value];
  $('liveLink').hidden=!link;$('liveLink').href=link?'/live/'+$('place').value:'';

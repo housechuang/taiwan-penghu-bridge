@@ -1,7 +1,7 @@
-一座不存在的橋 · Mac v3
+一座不存在的橋 · Mac v3.1
 需要 Python 3.10 以上和 Google Chrome。舊版請先按 Ctrl+C 停止，不必移除。
 解壓縮後在終端機執行
-cd ~/Downloads/bridge-mac-v3 && bash start.command
+cd ~/Downloads/bridge-mac-v3.1 && bash start.command
 開啟 https://taiwan-penghu-bridge.onrender.com/admin
 輸入管理金鑰，展開 Mac 直播單幀，選擇已有自動擷取及公開展演授權的景點，核發測試碼。
 終端機輸入景點編號、確認授權、貼上該景點測試碼（輸入不回顯）。請勿輸入管理金鑰。

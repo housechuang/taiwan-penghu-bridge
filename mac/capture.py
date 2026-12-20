@@ -49,7 +49,7 @@ async def main(args):
     config=json.loads((ROOT/'sources.json').read_text())
     for item in config:print(item['id'],item['name'])
     i=args.slot if args.slot is not None else int(input('景點編號：'))
-    if not 0<=i<14:raise SystemExit('編號應為 0 到 13')
+    if not 0<=i<len(config):raise SystemExit(f'編號應為 0 到 {len(config)-1}')
     selected=[config[i]]
     if input(config[i]['name']+' 已取得自動擷取和展演授權？輸入 YES：')!='YES':raise SystemExit('未啟用')
     STATUS=ROOT/f'status-{i}.html'

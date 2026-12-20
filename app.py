@@ -240,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload={'ok':bool(aircraft),'aircraft':list(aircraft.values()),'count':len(aircraft),'sources':sources,'errors':errors,'updated_at':nowstr(),'cached_seconds':45}
                 AIR_CACHE.update(at=time.time(),payload=payload)
                 return self.js(200,payload)
-        source=re.fullmatch(r'/live/([0-9]|1[0-3])',path)
+        source=re.fullmatch(r'/live/([0-9]|1[0-5])',path)
         if source:
             self.send_response(302)
             self.send_header('Location','https://www.youtube.com/watch?v='+snapshots.feeds[int(source[1])])
@@ -249,17 +249,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length','0')
             self.end_headers()
             return
-        if path=='/bridge-mac-v3.zip':
+        if path in ('/bridge-mac-v3.zip','/bridge-mac-v3.1.zip'):
             buf=io.BytesIO()
             with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
                 for name in ('capture.py','sources.json','start.command','README.txt'):
-                    z.write(ROOT/'mac'/name,'bridge-mac-v3/'+name)
+                    z.write(ROOT/'mac'/name,path[1:-4]+'/'+name)
             return self.send(200,buf.getvalue(),'application/zip')
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
             return self.js(200,camera_list())
         if path=='/api/cloud-status':return self.js(200,snapshots.report())
-        cam=re.fullmatch(r'/camera/([0-9]|1[0-3])/([0-9]{13})[.]jpg',path)
+        cam=re.fullmatch(r'/camera/([0-9]|1[0-5])/([0-9]{13})[.]jpg',path)
         if cam:
             with LOCK:
                 camera_list()
@@ -336,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                 sender=self.headers.get('CF-Connecting-IP') or self.headers.get('X-Forwarded-For',self.client_address[0]).split(',')[0].strip()
                 return self.js(*accept_note(json.loads(self.body(2048)),sender))
             except (ValueError,UnicodeError,RecursionError):return self.js(400,{'error':'請填妥三個欄位，署名與收件人各限 12 字，內文限 64 字。'})
-        ctl=re.fullmatch(r'/api/mac-control/([0-9]|1[0-3])/(issue|status|publish|stop)',path)
+        ctl=re.fullmatch(r'/api/mac-control/([0-9]|1[0-5])/(issue|status|publish|stop)',path)
         if ctl:
             if not self.auth():return self.js(401,{'error':'管理驗證失敗'})
             i,action=int(ctl[1]),ctl[2]
@@ -356,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                     if count<3 or age>=15000:return self.js(409,{'error':'請先連續收到三張約 10 秒間隔的新影像'})
                     mac_active.add(i);mac_cameras[i]=(stamp,data,stamp,False)
                 return self.js(200,{'state':('展演中' if i in mac_active else '測試中')+' · '+str(count)+' 張 · '+str(age//1000)+' 秒前','preview':base64.b64encode(data).decode(),'stale':age>=30000})
-        local=re.fullmatch(r'/api/mac-camera/([0-9]|1[0-3])/([0-9]{13})',path)
+        local=re.fullmatch(r'/api/mac-camera/([0-9]|1[0-5])/([0-9]{13})',path)
         if local:
             i,stamp=map(int,local.groups())
             key=mac_keys.get(i)
@@ -409,11 +409,11 @@ class Handler(BaseHTTPRequestHandler):
                         if not MAIL_OPEN:NOTES.clear();SENDERS.clear()
                     status=notes_status(time.time())
                 return self.js(200,status)
-            cloud=re.fullmatch(r'/api/cloud/([0-9]|1[0-3])/(start|stop)',path)
+            cloud=re.fullmatch(r'/api/cloud/([0-9]|1[0-5])/(start|stop)',path)
             if cloud:
                 snapshots.toggle(int(cloud[1]),cloud[2]=='start')
                 return self.js(200,{'ok':True})
-            hold=re.fullmatch(r'/api/camera/([0-9]|1[0-3])/hold/([0-9]{13})',path)
+            hold=re.fullmatch(r'/api/camera/([0-9]|1[0-5])/hold/([0-9]{13})',path)
             if hold:
                 with LOCK:
                     i=int(hold[1])
@@ -429,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
                             data=buf.getvalue()
                     cameras[i]=(v[0],data,now,True)
                 return self.js(200,{'ok':True})
-            cam=re.fullmatch(r'/api/camera/([0-9]|1[0-3])/(stop|[0-9]{13})',path)
+            cam=re.fullmatch(r'/api/camera/([0-9]|1[0-5])/(stop|[0-9]{13})',path)
             chart=re.fullmatch(r'/api/mapshots/(air|sea)/(stop|[0-9]{13})',path)
             if cam or chart:
                 store=mapshots if chart else cameras

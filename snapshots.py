@@ -21,8 +21,10 @@ feeds={
     11:'cT8osP-vYps',  # 隘門沙灘海象 · penghuaimen
     12:'dHyIphM2vo8',  # 鎖港海灣 · gjhyyjysghw
     13:'fSE1qhkmadU',  # 澎湖觀音亭海灣 A · gjhyyjyphgythw1
-} 
-labels={i:'tw.live 澎湖 · YouTube' for i in feeds}
+    14:'ZcO5dbciNU4',  # 北寮風景區
+    15:'Cf9-LmoOgz0',  # 澎湖天后宮正殿
+}
+labels={i:('YouTube' if i in (14,15) else 'tw.live 澎湖 · YouTube') for i in feeds}
 lock=threading.RLock()
 active=threading.Event()
 until=0
@@ -36,7 +38,7 @@ generation={i:0 for i in feeds}
 due={i:0 for i in feeds}
 failures={}
 status={}
-disabled=set()
+disabled={14,15}  # additional sources need explicit activation
 
 def demand():
     global until

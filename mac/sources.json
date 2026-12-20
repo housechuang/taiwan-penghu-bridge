@@ -96,5 +96,19 @@
     "enabled": false,
     "url": "https://www.youtube.com/watch?v=fSE1qhkmadU",
     "permission": ""
+  },
+  {
+    "id": 14,
+    "name": "北寮風景區",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=ZcO5dbciNU4",
+    "permission": ""
+  },
+  {
+    "id": 15,
+    "name": "澎湖天后宮正殿",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=Cf9-LmoOgz0",
+    "permission": ""
   }
 ]
