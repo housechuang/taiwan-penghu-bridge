@@ -135,7 +135,7 @@ def camera_list():
         for key,(stamp,_) in list(cameras.items()):
             if now-stamp>=60000:del cameras[key]
         rows=[{'i':key,'at':value[0]} for key,value in cameras.items()]
-        return rows+[{'i':i,'at':v[0],'revision':v[2],'credit':snapshots.labels[i]+' · 直播預覽'} for i,v in snapshots.current().items() if i not in cameras]
+        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'credit':snapshots.labels[i]+' · 直播單幀'} for i,v in snapshots.current().items() if i not in cameras]
 
 def prune_cameras():
     while True:
@@ -236,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         cam=re.fullmatch(r'/camera/([0-9]|1[0-3])/([0-9]{13})[.]jpg',path)
         if cam:
             with LOCK:shot=cameras.get(int(cam[1])) or snapshots.current().get(int(cam[1]))
-            if shot and shot[0]==int(cam[2]) and time.time()*1000-shot[0]<60000:
+            if shot and shot[0]==int(cam[2]) and (len(shot)>2 or time.time()*1000-shot[0]<60000):
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
         if path=='/api/mapshots':return self.js(200,map_list())

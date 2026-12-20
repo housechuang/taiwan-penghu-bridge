@@ -14,19 +14,33 @@ async function refreshShots(){
      fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
    }
    for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
-   await Promise.allSettled(list.map(async({i,at,credit,revision})=>{
-     if(remote.get(i)?.at===at||slots[i])return;
+   await Promise.allSettled(list.map(async({i,at,credit,revision,stale=false})=>{
+     if(slots[i])return;
      const existing=remote.get(i);
-     if(revision&&existing?.revision===revision)return;
+     if(existing?.at===at&&existing.revision===revision&&!!existing.stale===stale)return;
+     if(stale&&existing?.at===at&&existing.credit){
+       gray(existing);existing.revision=revision;return;
+     }
      const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'no-store',signal:AbortSignal.timeout(4500)});
      if(!r.ok)return;
      const img=await createImageBitmap(await r.blob());
      try{
        const source=remote.get(i)||{public:true};
-       source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
+       source.stale=stale;source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
      }finally{img.close()}
    }));
- }catch{remote.clear()}finally{polling=false;label()}
+ }catch{for(const [i,v] of remote)if(v.credit)gray(v);else remote.delete(i)}finally{polling=false;label()}
+}
+function gray(slot){
+ if(slot.stale)return;
+ const canvas=document.createElement('canvas');
+ canvas.width=slot.image.width;canvas.height=slot.image.height;
+ const ctx=canvas.getContext('2d');
+ ctx.drawImage(slot.image,0,0);
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),p=pixels.data;
+ for(let j=0;j<p.length;j+=4)p[j]=p[j+1]=p[j+2]=.299*p[j]+.587*p[j+1]+.114*p[j+2];
+ ctx.putImageData(pixels,0,0);
+ slot.stale=true;slot.image=canvas;
 }
 function publish(slot){
  if(!slot.onAir||slot.upload||!valid(slot,Date.now())||slot.sent===slot.at)return;
@@ -68,14 +82,15 @@ $('unpublishShot').onclick=()=>{const i=+$('place').value;withdraw(i,slots[i])};
 const slots=names.map(()=>null);
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
 let index=-1,since=0,pending=null,frames=[];
-const valid=(slot,t)=>!!slot?.image&&t-slot.at<60000&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
+const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<60000)&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
+ for(const v of remote.values())if(v.credit&&t-v.at>=60000)gray(v);
  const all=slots.map((v,i)=>v||remote.get(i));
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
  const down=names.map((_,i)=>i).filter(i=>!ready.includes(i));
- frames=frames.filter(f=>enabled&&!paused&&t-f.birth<48000&&(f.down?down.includes(f.i):valid(f,t)&&all.includes(f.owner)&&valid(f.owner,t)));
+ frames=frames.filter(f=>enabled&&!paused&&t-f.birth<48000&&(f.down?down.includes(f.i):!!f.stale===!!f.owner.stale&&valid(f,t)&&all.includes(f.owner)&&valid(f.owner,t)));
  if(enabled&&!paused&&(!frames.length||t-since>=3000)){
    if(!ready.length||(rotate&&down.length&&liveCount>=Math.min(3,ready.length))){
      offlineIndex=rotate?(down.find(i=>i>offlineIndex)??down[0]):down[0];
@@ -85,14 +100,14 @@ function label(){
      if(!ready.includes(index)||rotate)index=ready.find(i=>i>index)??ready[0];
      const slot=all[index],place=slot.place||names[index];
      const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
-     frames.unshift({preview:!!slot.credit,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
+     frames.unshift({stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
      liveCount++;
    }
    since=t;
  }
- const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+' · 截取 '+localTime(frames[0].at)+'（臺灣）';
+ const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 灰階 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
- text('roadStatus','澎湖影像 · '+ready.length+' / '+names.length+' 處上線\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?'雲端 '+localTime(all[i].at).slice(11):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
+ text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale).length+' 處即時 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?(all[i].stale?'灰階 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
 function dispose(slot){
  if(!slot)return;
@@ -236,7 +251,7 @@ function mount(paths,previewFrames=null,level=8){
  label();
  return (ms=performance.now(),weather=window.motionData||{})=>{
    const t=Date.now(),alpha=previewFrames?1:(s.config.deck??72)/100;
-   const row=previewFrames||frames.filter(f=>f.down||valid(f,t)&&valid(f.owner,t));
+   const row=previewFrames||frames.filter(f=>f.down||!!f.stale===!!f.owner.stale&&valid(f,t)&&valid(f.owner,t));
    const model=paint(ms,level,row,alpha,weather);
    if(!previewFrames)window.bridge3D.active=model;
  };

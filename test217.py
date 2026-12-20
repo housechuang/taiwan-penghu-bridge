@@ -1,32 +1,41 @@
-import snapshots as sn,io,time,app
-from PIL import Image,ImageDraw
-from email.utils import formatdate
-def frame(x):
-    buf=io.BytesIO();im=Image.new('RGB',(480,360))
-    ImageDraw.Draw(im).rectangle((x,20,x+80,200),'white')
-    im.save(buf,'JPEG')
-    return buf.getvalue()
+"""Synthetic checks only. Never save public cameras to disk."""
+import io
 from unittest.mock import patch
-night=12*3600 # 20:00 in Taiwan
-def sample(i,seconds,data):
-    with patch('time.time',return_value=night+seconds):
-        return sn.evaluate(i,data),sn.current().get(i)
-for i in range(14):
-    assert sample(i,0,frame(1))[1] is None
-    assert sample(i,25,frame(1))[1] is None
-    new=sample(i,50,frame(2))[1]
-    assert new and sample(i,75,frame(2))[1]==new
-    assert sample(i,100,frame(2))[1]==new
-    assert sample(i,110,frame(2))[1] is None
-    assert sample(i,135,frame(3))[1]
-    assert sample(i,201,frame(4))[1] is None
-    sn.toggle(i,False)
-    sn.toggle(i,True)
-    assert sample(i,225,frame(5))[1] is None
-buf=io.BytesIO()
-Image.new('RGB',(480,360),'skyblue').save(buf,'JPEG')
-assert sample(1,250,buf.getvalue())==('夜間疑似日景',None)
-assert sample(0,250,buf.getvalue())[1]
-assert sample(2,-25,frame(1))[1] is None
-assert sample(2,-10,buf.getvalue())[1]
-print('PASS preview freshness and night check')
+from PIL import Image
+import snapshots as sn,app
+
+def frame(color):
+    b=io.BytesIO()
+    Image.new('RGB',(640,360),color).save(b,'JPEG')
+    return b.getvalue()
+
+with patch('snapshots.resolve',return_value='mock'),patch('snapshots.capture') as grab,patch('time.time') as clock:
+    clock.return_value=1797774600
+    grab.side_effect=sn.Offline('未直播')
+    sn.sample(3)
+    assert not app.camera_list()
+    grab.side_effect=None
+    grab.return_value=frame('red')
+    sn.sample(3)
+    first=app.camera_list()[0]
+    assert not first['stale']
+    clock.return_value+=25
+    grab.side_effect=sn.Offline('取幀失敗')
+    sn.sample(3)
+    last=app.camera_list()[0]
+    assert last['stale'] and last['at']==first['at'] and last['revision']!=first['revision']
+    assert Image.open(io.BytesIO(sn.current()[3][1])).mode=='L'
+    clock.return_value+=300
+    assert last==app.camera_list()[0]
+    grab.side_effect=None
+    sn.sample(3)
+    assert last==app.camera_list()[0]
+    grab.return_value=frame('green')
+    sn.sample(3)
+    assert not app.camera_list()[0]['stale']
+    assert Image.open(io.BytesIO(sn.current()[3][1])).mode=='RGB'
+    clock.return_value+=60
+    assert app.camera_list()[0]['stale']
+    sn.toggle(3,False)
+    assert not app.camera_list()
+print('PASS live, failed, frozen, recovered, expired, disabled')

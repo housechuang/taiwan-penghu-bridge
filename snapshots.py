@@ -1,7 +1,6 @@
-"""On-demand public live preview sampler. No files or user-supplied URLs."""
-import hashlib,io,time,threading
-from urllib.error import HTTPError
-from urllib.request import Request,urlopen
+"""One in-memory JPEG per public live stream. No recordings or thumbnail fallback."""
+import hashlib,io,time,threading,subprocess,sys,shutil
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageStat
 
@@ -27,7 +26,10 @@ lock=threading.RLock()
 active=threading.Event()
 until=0
 latest={}
-samples={}
+streams={}
+generation={i:0 for i in feeds}
+due={i:0 for i in feeds}
+failures={}
 status={}
 disabled=set()
 
@@ -38,83 +40,136 @@ def demand():
 
 def current():
     with lock:
+        now=time.time()*1000
         for i,v in list(latest.items()):
-            if time.time()*1000-v[0]>=60000 or i in disabled:latest.pop(i,None)
+            if now-v[0]>=60000 and not v[3]:
+                fade(i)
+                status[i]='超過 60 秒未更新'
         return latest.copy()
+
+def fade(i):
+    with lock:
+        v=latest.get(i)
+        if v and not v[3]:
+            with Image.open(io.BytesIO(v[1])) as im:
+                buf=io.BytesIO()
+                im.convert('L').save(buf,'JPEG',quality=85)
+            latest[i]=(v[0],buf.getvalue(),v[2],True)
 
 def toggle(i,enable):
     with lock:
-        if enable:disabled.discard(i)
+        if enable:
+            disabled.discard(i)
+            due[i]=0
+            failures.pop(i,None)
         else:
             disabled.add(i)
-            samples.pop(i,None)
-            latest.pop(i,None)
+            generation[i]+=1
+            for d in (streams,latest,status):d.pop(i,None)
 
 def report():
     with lock:
+        current()
         return {i:('已暫停' if i in disabled else status.get(i,'等待檢查')) for i in feeds}
 
-def get(url,limit):
-    req=Request(url,headers={'User-Agent':'TaiwanPenghuBridge/2.17 (+https://taiwan-penghu-bridge.onrender.com/)','Cache-Control':'no-cache'})
-    with urlopen(req,timeout=6) as r:
-        data=r.read(limit+1)
-        if len(data)>limit:raise ValueError()
-        return data
+class Offline(Exception):pass
+
+def resolve(video):
+    # Only configured video IDs. Never print the signed manifest or extractor logs.
+    cmd=[sys.executable,'-m','yt_dlp','--ignore-config','--no-cache-dir',
+         '--no-playlist','--no-progress','--socket-timeout','7','--retries','0',
+         '--extractor-retries','0','--match-filter','is_live',
+         '-f','best[protocol^=m3u8][height<=480]/worst[protocol^=m3u8]',
+         '--print','%(live_status)s %(url)s']
+    if shutil.which('node'):cmd+=['--js-runtimes','node']
+    r=subprocess.run(cmd+['https://www.youtube.com/watch?v='+video],
+                     capture_output=True,timeout=22)
+    if r.returncode:
+        err=r.stderr.lower()
+        if b'sign in' in err or b'bot' in err:raise Offline('來源要求驗證')
+        if b'timed out' in err:raise Offline('解析逾時')
+        if b'not live' in err or b'ended' in err:raise Offline('未直播')
+        if b'not available' in err:raise Offline('無可用直播格式')
+        raise Offline('串流解析失敗')
+    state,_,url=r.stdout.decode().strip().partition(' ')
+    if state!='is_live':raise Offline('未直播')
+    u=urlsplit(url)
+    if u.scheme!='https' or not (u.hostname or '').endswith(('.googlevideo.com','.youtube.com')):
+        raise Offline('無有效播放清單')
+    return url
+
+def capture(url):
+    import imageio_ffmpeg
+    cmd=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-loglevel','error',
+         '-protocol_whitelist','https,tls,tcp,crypto','-rw_timeout','7000000',
+         '-analyzeduration','150000','-probesize','65536','-live_start_index','-1','-threads','1','-i',url,'-an','-sn','-dn',
+         '-map','0:v:0','-frames:v','1','-vf','scale=640:360:force_original_aspect_ratio=increase,crop=640:360',
+         '-threads','1','-c:v','mjpeg','-q:v','3','-f','image2pipe','pipe:1']
+    r=subprocess.run(cmd,timeout=13,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    if r.returncode or not r.stdout:raise Offline('取幀失敗')
+    return r.stdout
 
 def evaluate(i,data):
     with Image.open(io.BytesIO(data),formats=['JPEG']) as im:
         if im.width<320 or im.height<180 or im.width*im.height>3000000:return '無有效尺寸'
-        im=im.convert('RGB')
         small=im.resize((96,54)).convert('L')
         if small.getextrema()[1]<5:return '黑畫面'
-        buf=io.BytesIO()
-        im.save(buf,'JPEG',quality=85)
-        jpg=buf.getvalue()
         now=time.time()
-        revision=hashlib.sha256(jpg).hexdigest()[:24]
-        # Penghu outdoor cameras only. Exclude letterboxing and bright edges.
         hour=(now/3600+8)%24
-        daylight=False
         if i!=0 and (hour>=20 or hour<5):
             sky=ImageStat.Stat(small.crop((10,10,86,25))).median[0]
             center=ImageStat.Stat(small.crop((10,10,86,43))).median[0]
-            daylight=sky>=115 and center>=85
+            if sky>=115 and center>=85:return '夜間疑似日景'
+        revision=hashlib.sha256(data).hexdigest()[:24]
         with lock:
             if i in disabled:return '已暫停'
-            previous=samples.get(i)
-            samples[i]=(now,revision)
-            if daylight:
-                latest.pop(i,None)
-                return '夜間疑似日景'
-            if not previous or not 0<=now-previous[0]<60:
-                latest.pop(i,None)
-                return '等待預覽更新'
-            if previous[1]==revision:
-                return '預覽未變'
-            latest[i]=(int(now*1000),jpg,revision)
+            if i in latest and latest[i][2]==revision:return '畫面未變'
+            latest[i]=(int(now*1000),data,revision,False)
             return '擷取成功'
 
-def sample(pair):
-    i,video=pair
+def sample(i):
     with lock:
         if i in disabled:return
+        gen=generation[i]
+        expires,url=streams.get(i,(0,None))
+        if not latest.get(i):status[i]='解析直播中'
     try:
-        data=get('https://i.ytimg.com/vi/'+video+'/hqdefault_live.jpg?t='+str(int(time.time()//25)),600000)
-        msg=evaluate(i,data)
-    except HTTPError as e:msg='HTTP '+str(e.code)
-    except Exception as e:msg=type(e).__name__
-    with lock:status[i]=msg
+        if expires<=time.monotonic():
+            url=resolve(feeds[i])
+            with lock:
+                if gen!=generation[i]:return
+                streams[i]=(time.monotonic()+900,url)
+        data=capture(url)
+        with lock:
+            if gen!=generation[i]:return
+            msg=evaluate(i,data)
+    except Offline as exc:msg=str(exc)
+    except subprocess.TimeoutExpired:msg='串流逾時'
+    except Exception:msg='無法擷取直播'
+    with lock:
+        if gen!=generation[i]:return
+        status[i]=msg
+        if msg=='擷取成功':
+            failures[i]=0
+            delay=25
+        else:
+            fade(i)
+            if msg!='畫面未變':streams.pop(i,None)
+            failures[i]=min(4,failures.get(i,0)+1)
+            delay=25 if msg=='畫面未變' else 30*2**(failures[i]-1)
+        due[i]=time.monotonic()+delay
 
 def collect():
-    demand()  # Fetch previews even before the first visitor.
-    active.wait()
+    # Keep slow or inaccessible sources from holding up the entire rotation.
+    running={}
     with ThreadPoolExecutor(max_workers=2) as pool:
         while True:
             active.wait()
             active.clear()
             while time.monotonic()<until:
-                start=time.monotonic()
-                with lock:jobs=list(feeds.items())
-                list(pool.map(sample,jobs))
-                print('Penghu frame',report(),list(current()),flush=True)
-                time.sleep(max(5,25-(time.monotonic()-start)))
+                with lock:
+                    running={i:f for i,f in running.items() if not f.done()}
+                    ready=[i for i in feeds if i not in disabled and i not in running and due[i]<=time.monotonic()]
+                    ready.sort(key=lambda i:(i not in streams,due[i]))
+                    for i in ready[:2-len(running)]:running[i]=pool.submit(sample,i)
+                time.sleep(1)
