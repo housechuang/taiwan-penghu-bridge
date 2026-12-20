@@ -3,7 +3,7 @@ import hashlib,io,time,threading
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image
+from PIL import Image, ImageStat
 
 # tw.live/travel/penghu/ public player IDs, indexed by stable deck slot.
 feeds={
@@ -27,6 +27,7 @@ lock=threading.RLock()
 active=threading.Event()
 until=0
 latest={}
+samples={}
 status={}
 disabled=set()
 
@@ -46,6 +47,7 @@ def toggle(i,enable):
         if enable:disabled.discard(i)
         else:
             disabled.add(i)
+            samples.pop(i,None)
             latest.pop(i,None)
 
 def report():
@@ -68,10 +70,28 @@ def evaluate(i,data):
         buf=io.BytesIO()
         im.save(buf,'JPEG',quality=85)
         jpg=buf.getvalue()
-        # Time of retrieval, independent of the publisher's preview refresh cycle.
+        now=time.time()
+        revision=hashlib.sha256(jpg).hexdigest()[:24]
+        # Penghu outdoor cameras only. Exclude letterboxing and bright edges.
+        hour=(now/3600+8)%24
+        daylight=False
+        if i!=0 and (hour>=20 or hour<5):
+            sky=ImageStat.Stat(small.crop((10,10,86,25))).median[0]
+            center=ImageStat.Stat(small.crop((10,10,86,43))).median[0]
+            daylight=sky>=115 and center>=85
         with lock:
             if i in disabled:return '已暫停'
-            latest[i]=(int(time.time()*1000),jpg,hashlib.sha256(jpg).hexdigest()[:24])
+            previous=samples.get(i)
+            samples[i]=(now,revision)
+            if daylight:
+                latest.pop(i,None)
+                return '夜間疑似日景'
+            if not previous or not 0<=now-previous[0]<60:
+                latest.pop(i,None)
+                return '等待預覽更新'
+            if previous[1]==revision:
+                return '預覽未變'
+            latest[i]=(int(now*1000),jpg,revision)
             return '擷取成功'
 
 def sample(pair):

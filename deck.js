@@ -17,7 +17,7 @@ async function refreshShots(){
    await Promise.allSettled(list.map(async({i,at,credit,revision})=>{
      if(remote.get(i)?.at===at||slots[i])return;
      const existing=remote.get(i);
-     if(revision&&existing?.revision===revision){existing.at=at;return}
+     if(revision&&existing?.revision===revision)return;
      const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'no-store',signal:AbortSignal.timeout(4500)});
      if(!r.ok)return;
      const img=await createImageBitmap(await r.blob());
