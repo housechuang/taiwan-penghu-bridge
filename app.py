@@ -132,9 +132,9 @@ def map_list():
 def camera_list():
     now=time.time_ns()//1000000
     with LOCK:
-        for key,(stamp,_) in list(cameras.items()):
+        for key,(_,_,stamp,_) in list(cameras.items()):
             if now-stamp>=60000:del cameras[key]
-        rows=[{'i':key,'at':value[0]} for key,value in cameras.items()]
+        rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items()]
         return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'credit':snapshots.labels[i]+' · 直播單幀'} for i,v in snapshots.current().items() if i not in cameras]
 
 def prune_cameras():
@@ -229,14 +229,25 @@ class Handler(BaseHTTPRequestHandler):
                 payload={'ok':bool(aircraft),'aircraft':list(aircraft.values()),'count':len(aircraft),'sources':sources,'errors':errors,'updated_at':nowstr(),'cached_seconds':45}
                 AIR_CACHE.update(at=time.time(),payload=payload)
                 return self.js(200,payload)
+        source=re.fullmatch(r'/live/([0-9]|1[0-3])',path)
+        if source:
+            self.send_response(302)
+            self.send_header('Location','https://www.youtube.com/watch?v='+snapshots.feeds[int(source[1])])
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
             return self.js(200,camera_list())
         if path=='/api/cloud-status':return self.js(200,snapshots.report())
         cam=re.fullmatch(r'/camera/([0-9]|1[0-3])/([0-9]{13})[.]jpg',path)
         if cam:
-            with LOCK:shot=cameras.get(int(cam[1])) or snapshots.current().get(int(cam[1]))
-            if shot and shot[0]==int(cam[2]) and (len(shot)>2 or time.time()*1000-shot[0]<60000):
+            with LOCK:
+                manual=cameras.get(int(cam[1]))
+                shot=manual or snapshots.current().get(int(cam[1]))
+            if shot and shot[0]==int(cam[2]) and (not manual or time.time()*1000-manual[2]<60000):
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
         if path=='/api/mapshots':return self.js(200,map_list())
@@ -343,6 +354,22 @@ class Handler(BaseHTTPRequestHandler):
             if cloud:
                 snapshots.toggle(int(cloud[1]),cloud[2]=='start')
                 return self.js(200,{'ok':True})
+            hold=re.fullmatch(r'/api/camera/([0-9]|1[0-3])/hold/([0-9]{13})',path)
+            if hold:
+                with LOCK:
+                    i=int(hold[1])
+                    v=cameras.get(i)
+                    now=time.time_ns()//1000000
+                    if not v or v[0]!=int(hold[2]) or now-v[2]>=60000:
+                        return self.js(404,{'error':'此截圖已撤下'})
+                    data=v[1]
+                    if not v[3]:
+                        with Image.open(io.BytesIO(data)) as im:
+                            buf=io.BytesIO()
+                            im.convert('L').save(buf,'JPEG',quality=85)
+                            data=buf.getvalue()
+                    cameras[i]=(v[0],data,now,True)
+                return self.js(200,{'ok':True})
             cam=re.fullmatch(r'/api/camera/([0-9]|1[0-3])/(stop|[0-9]{13})',path)
             chart=re.fullmatch(r'/api/mapshots/(air|sea)/(stop|[0-9]{13})',path)
             if cam or chart:
@@ -366,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     if not -3000<=time.time()*1000-stamp<(22000 if chart else 60000) or stamp<=store.get(i,(0,))[0]:
                         raise ValueError('影像過期或時間錯誤')
-                    store[i]=(stamp,buf.getvalue())
+                    store[i]=(stamp,buf.getvalue()) if chart else (stamp,buf.getvalue(),stamp,False)
                 return self.js(200,{'ok':True})
             if path=='/api/config':
                 c=config_check(json.loads(self.body(32768)))

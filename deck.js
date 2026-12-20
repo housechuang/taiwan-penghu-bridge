@@ -43,11 +43,11 @@ function gray(slot){
  slot.stale=true;slot.image=canvas;
 }
 function publish(slot){
- if(!slot.onAir||slot.upload||!valid(slot,Date.now())||slot.sent===slot.at)return;
+ if(slot.stale||!slot.onAir||slot.upload||!valid(slot,Date.now())||slot.sent===slot.at)return;
  const at=slot.at,i=slot.i,stamp=at;
  slot.upload=(async()=>{
    const blob=await new Promise(resolve=>slot.image.toBlob(resolve,'image/jpeg',.84));
-   if(!slot.onAir||slot.dead||!blob||!valid(slot,Date.now()))return;
+   if(slot.stale||!slot.onAir||slot.dead||!blob||!valid(slot,Date.now()))return;
    await post('/api/camera/'+i+'/'+stamp,blob,'image/jpeg');
    slot.sent=at;slot.lastStamp=stamp;
    if(slot.onAir)text('publishStatus',names[i]+' 已發布 · '+localTime(at));
@@ -72,7 +72,7 @@ for(const action of ['start','stop'])$('cloud'+action).onclick=async()=>{
 };
 $('publishShot').onclick=()=>{
  const i=+$('place').value,slot=slots[i];
- if(!valid(slot,Date.now()))return text('publishStatus','離線 · 請先加入有效的即時影像');
+ if(slot?.stale||!valid(slot,Date.now()))return text('publishStatus','離線 · 請先加入有效的即時影像');
  if(!confirm('將持續公開「'+names[i]+'」的截圖至所有展演頁。請確認有權公開且畫面無私人資訊。'))return;
  slot.i=i;slot.onAir=true;slot.sent=0;slot.lastStamp=0;publish(slot);
 };
@@ -82,7 +82,7 @@ $('unpublishShot').onclick=()=>{const i=+$('place').value;withdraw(i,slots[i])};
 const slots=names.map(()=>null);
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
 let index=-1,since=0,pending=null,frames=[];
-const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<60000)&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&!slot.track.muted);
+const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<60000)&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&(slot.stale||!slot.track.muted));
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
  for(const v of remote.values())if(v.credit&&t-v.at>=60000)gray(v);
@@ -107,7 +107,7 @@ function label(){
  }
  const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 灰階 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
- text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale).length+' 處即時 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.credit&&ready.includes(i)?(all[i].stale?'灰階 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
+ text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale).length+' 處即時 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.stale&&!all[i]?.credit?'灰階 · 最後擷取 '+localTime(all[i].at):all[i]?.credit&&ready.includes(i)?(all[i].stale?'灰階 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
 function dispose(slot){
  if(!slot)return;
@@ -133,6 +133,16 @@ function update(slot,canvas,modified){
  ctx.drawImage(canvas,0,0,160,90);
  const bytes=ctx.getImageData(0,0,160,90).data;
  if(!bytes.some((v,i)=>i%4!==3&&v>20))throw Error('黑畫面');
+ if(slot.video){
+   let hash=2166136261;
+   for(const value of bytes)hash=Math.imul(hash^value,16777619);
+   if(slot.hash===hash&&slot.image){
+     if(Date.now()-slot.at>=60000)gray(slot);
+     return;
+   }
+   slot.hash=hash;
+ }
+ slot.stale=false;slot.holdDue=0;
  slot.image=canvas;slot.modified=modified;slot.at=Date.now();slot.state='畫面已過期';if(slot.onAir)publish(slot);
 }
 async function grab(slot){
@@ -153,12 +163,22 @@ async function grab(slot){
      const img=await createImageBitmap(data);
      try{if(!slot.dead)update(slot,frame(img,img.width,img.height))}finally{img.close()}
    }
- }catch(e){slot.image=null;slot.state=slot.video?'分頁無有效畫面':'快照無法讀取'}
+ }catch(e){if(slot.image)gray(slot);slot.state=slot.video?'分頁無有效畫面':'快照無法讀取'}
  finally{clearTimeout(timer);slot.busy=false;label()}
 }
 function tick(){
  if(!offline&&!paused&&!polling&&!document.hidden&&Date.now()>=nextPoll)refreshShots();
  for(const slot of slots)if(slot?.onAir){
+   if(slot.stale&&slot.sent&&!slot.upload){
+     if(Date.now()>=(slot.holdDue||0)){
+       slot.holdDue=Date.now()+15000;
+       slot.upload=post('/api/camera/'+slot.i+'/hold/'+slot.sent,'')
+         .then(()=>{if(slot.onAir&&slot.stale)text('publishStatus',names[slot.i]+' · 灰階 · 最後擷取 '+localTime(slot.sent))})
+         .catch(()=>{slot.holdDue=Date.now()+5000})
+         .finally(()=>slot.upload=null);
+     }
+     continue;
+   }
    if(!valid(slot,Date.now())){if(slot.sent&&!slot.offlineSent){slot.offlineSent=true;post('/api/camera/'+slot.i+'/stop','').catch(()=>{});text('publishStatus',names[slot.i]+' 離線 · 等待恢復')}}else{slot.offlineSent=false;publish(slot)}
  }
  if((!document.hidden||slots.some(x=>x?.onAir))&&(s.config.deck??72)){
@@ -180,6 +200,7 @@ $('addLocation').onclick=()=>{
 [3,1,6,9,0,2,10,5,13,8,7,11,12,4].forEach(i=>$('place').add(new Option(names[i],String(i))));
 $('place').onchange=()=>{cancel();
  const link=links[+$('place').value];
+ $('liveLink').hidden=!link;$('liveLink').href=link?'/live/'+$('place').value:'';
  $('cameraLink').hidden=!link;$('cameraLink').href=link||'';
  $('publishShot').disabled=$('unpublishShot').disabled=!link;
  $('feedUrl').value=slots[+$('place').value]?.url||''};
@@ -196,7 +217,7 @@ $('shareTab').onclick=async()=>{
    const video=document.createElement('video');video.srcObject=stream;video.muted=true;video.playsInline=true;
    const slot=pending={track,video,i};
    track.onended=()=>{if(pending===slot)cancel();if(slots[i]===slot)replace(i,null)};
-   track.onmute=()=>{slot.image=null;slot.state='分頁暫停';label()};
+   track.onmute=()=>{if(slot.image)gray(slot);slot.state='分頁暫停';label()};
    track.onunmute=()=>{slot.next=0};
    await video.play();
    if(pending!==slot)return;
