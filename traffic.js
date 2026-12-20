@@ -161,17 +161,23 @@ if(!offline){
  Object.keys(titles).forEach(controls);
  readCharts();setInterval(readCharts,2500);document.addEventListener('visibilitychange',readCharts);
 }
+function trafficLabel(ctx,ms,k,msg,alpha=1){
+ const sea=k==='sea';
+ ctx.save();ctx.font='600 15px system-ui';
+ const w=Math.min(372,Math.ceil(ctx.measureText(msg).width)+24);
+ const p=window.labelPosition(k,Math.floor(ms/10000),sea?372:380,31,sea?'water':'sky');
+ ctx.translate(p.x,p.y);ctx.globalAlpha=.94*alpha;
+ ctx.fillStyle='#082232bf';ctx.beginPath();ctx.roundRect(0,0,w,31,7);ctx.fill();
+ ctx.fillStyle=sea?'#99ffeb':'#ffdc75';ctx.fillText(msg,12,20,w-24);
+ ctx.restore();
+}
 window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
  const chart=charts[k];
  if(chart&&Date.now()-chart.at<22000){
   const sea=k==='sea';
   ctx.save();ctx.globalAlpha=.72;
   ctx.drawImage(chart.layer,0,sea?240:0);
-  ctx.globalAlpha=.96;ctx.font='600 15px system-ui';
-  ctx.translate(18,sea?282:84);
-  ctx.fillStyle='#082232e8';ctx.fillRect(0,0,224,30);
-  ctx.fillStyle=sea?'#85ffe3':'#ffdc75';
-  ctx.fillText(titles[k]+'  截圖 '+clock(chart.at),10,20);
+  trafficLabel(ctx,ms,k,titles[k]+'  截圖 '+clock(chart.at));
   ctx.restore();return true;
  }
 
@@ -185,16 +191,12 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
     list.some(x=>x.state==='waiting')?'航機位置更新中':
     list.some(x=>x.state==='empty')?'暫無近期航機位置':'航機訊號中斷';
    const msg=status+(lastAir?' · 最近接收 '+clock(lastAir*1000):'')+' ｜ 示意動畫';
-   ctx.save();ctx.globalAlpha=.96;ctx.font='600 15px system-ui';
-   ctx.fillStyle='#082232df';ctx.fillRect(18,84,ctx.measureText(msg).width+24,30);
-   ctx.fillStyle='#ffdc75';ctx.fillText(msg,30,104);ctx.restore();return false;
+   trafficLabel(ctx,ms,k,msg);return false;
   }
  }
  if(!valid(f)||(!allowAPI&&!f.auto)){
   if(k==='sea'&&f?.auto){
-   ctx.save();ctx.globalAlpha=.93;ctx.fillStyle='#082232df';ctx.fillRect(850,318,326,28);
-   ctx.font='600 15px system-ui';ctx.fillStyle='#acffeb';
-   ctx.fillText('臺灣海峽 · AIS '+(states[f.state==='ok'?'waiting':f.state]||'等待更新')+' ｜ 示意動畫',862,337);ctx.restore();
+   trafficLabel(ctx,ms,k,'臺灣海峽 · AIS '+(states[f.state==='ok'?'waiting':f.state]||'等待更新')+' ｜ 示意動畫');
   }
   return false;
  }
@@ -202,9 +204,7 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
   ctx.save();ctx.globalAlpha=1;ctx.drawImage(f.image,0,240);
   const stamp=f.reported?'最新回報 '+clock(f.reported*1000):'擷取 '+clock(f.at*1000);
   const msg='Open Waters · 臺灣海峽  '+f.counts[0]+' 艘  '+stamp;
-  ctx.font='600 15px system-ui';const width=ctx.measureText(msg).width+24;
-  ctx.fillStyle='#052c3be8';ctx.beginPath();ctx.roundRect(1176-width,316,width,31,7);ctx.fill();
-  ctx.fillStyle='#99ffeb';ctx.fillText(msg,1188-width,337);
+  trafficLabel(ctx,ms,k,msg);
   ctx.restore();return true;
  }
  const sea=k==='sea',h=sea?435:260,y=sea?240:0;
@@ -215,9 +215,7 @@ window.paintTraffic=(ctx,ms,k,allowAPI=true)=>{
  ctx.drawImage(f.image,0,i*h,1200,h,0,y,1200,h);
  const stamp=new Date((f.at+28800)*1000).toISOString().slice(11,19);
  const msg=(f.source?f.source+' 航機':label(k))+'  ·  '+view.title+'  ·  '+f.counts[i]+(sea?' 艘':' 架')+'  擷取 '+stamp;
- ctx.translate(18,sea?282:84);ctx.font='600 15px system-ui';
- ctx.fillStyle='#082232dc';ctx.beginPath();ctx.roundRect(0,0,ctx.measureText(msg).width+24,30,6);ctx.fill();
- ctx.fillStyle=sea?'#85ffe3':'#ffdc75';ctx.fillText(msg,12,20);
+ trafficLabel(ctx,ms,k,msg,Math.min(1,t/1600,(10000-t)/1000));
  ctx.restore();
  return true;
 };
