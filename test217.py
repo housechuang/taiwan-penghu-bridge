@@ -39,3 +39,37 @@ with patch('snapshots.resolve',return_value='mock'),patch('snapshots.capture') a
     sn.toggle(3,False)
     assert not app.camera_list()
 print('PASS live, failed, frozen, recovered, expired, disabled')
+
+with patch('snapshots.urlopen') as fetch,patch('time.time') as clock,patch('snapshots.resolve',return_value='mock'),patch('snapshots.capture') as grab:
+    clock.return_value=1797774600
+    def check(color):
+        clock.return_value+=25
+        fetch.return_value.__enter__.return_value.read.return_value=frame(color)
+        sn.preview(5)
+        return app.camera_list()[0]
+    first=check('red')
+    assert first['source']=='preview' and first['stale']
+    assert check('red')==first
+    fresh=check('green')
+    assert not fresh['stale']
+    grab.side_effect=sn.Offline('未直播')
+    sn.sample(5)
+    assert fresh==app.camera_list()[0]
+    frozen=check('green')
+    assert frozen['stale'] and frozen['at']==fresh['at']
+    assert check('skyblue')['stale']
+    grab.side_effect=None
+    grab.return_value=frame('blue')
+    sn.sample(5)
+    live=app.camera_list()[0]
+    assert live['source']=='live' and not live['stale']
+    assert check('red')==live
+    grab.side_effect=sn.Offline('未直播')
+    sn.sample(5)
+    fetch.side_effect=TimeoutError()
+    sn.preview(5)
+    last=app.camera_list()[0]
+    assert last['stale'] and last['at']==live['at']
+    sn.toggle(5,False)
+    assert not app.camera_list()
+print('PASS fallback, preview freshness, night filter, live priority and retention')

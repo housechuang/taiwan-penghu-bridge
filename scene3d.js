@@ -483,7 +483,7 @@ function renderer(canvas){
      if(!fade)continue;
      const size=pow(19.5/z,.79);
      const lift=9+1.8*sin(ms*.0026+f.birth*.001);
-     const stamp=f.down?'離線':(f.stale?'最後擷取 ':f.stream?'直播擷取 ':'擷取 ')+new Date(f.at+28800000).toISOString().slice(5,19).replace('T',' ').replace('-','/');
+     const stamp=f.down?'離線':(f.stale?'非即時 ':f.preview?'預覽取得 ':f.stream?'直播擷取 ':'擷取 ')+new Date(f.at+28800000).toISOString().slice(5,19).replace('T',' ').replace('-','/');
      ctx.save();ctx.globalAlpha=fade;
      ctx.translate(x,y);ctx.scale(size,size);ctx.rotate(-Math.atan(section.bank));
      ctx.shadowColor='#041d30';ctx.shadowBlur=4*size;ctx.shadowOffsetY=2*size;
@@ -500,7 +500,7 @@ function renderer(canvas){
        ctx.strokeText(str,0,h,200);
        ctx.fillStyle=color;ctx.fillText(str,0,h,200);
      }
-     caption(f.place,-24,'bold 21px system-ui','#fffdf3');
+     caption(f.place+(f.preview?' · YT 預覽':''),-24,'bold 21px system-ui','#fffdf3');
      caption(stamp,-4,'600 16px system-ui','#ffdf99');
      ctx.restore();
    }

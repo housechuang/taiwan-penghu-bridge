@@ -1,5 +1,6 @@
-"""One in-memory JPEG per public live stream. No recordings or thumbnail fallback."""
+"""One in-memory JPEG per public live stream. Live frame first, then a clearly labelled preview."""
 import hashlib,io,time,threading,subprocess,sys,shutil
+from urllib.request import Request,urlopen
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageStat
@@ -27,6 +28,10 @@ active=threading.Event()
 until=0
 latest={}
 streams={}
+last_live={}
+seen_preview={}
+preview_status={}
+preview_due={i:0 for i in feeds}
 generation={i:0 for i in feeds}
 due={i:0 for i in feeds}
 failures={}
@@ -54,23 +59,23 @@ def fade(i):
             with Image.open(io.BytesIO(v[1])) as im:
                 buf=io.BytesIO()
                 im.convert('L').save(buf,'JPEG',quality=85)
-            latest[i]=(v[0],buf.getvalue(),v[2],True)
+            latest[i]=(v[0],buf.getvalue(),v[2],True,v[4])
 
 def toggle(i,enable):
     with lock:
         if enable:
             disabled.discard(i)
-            due[i]=0
+            due[i]=preview_due[i]=0
             failures.pop(i,None)
         else:
             disabled.add(i)
             generation[i]+=1
-            for d in (streams,latest,status):d.pop(i,None)
+            for d in (streams,latest,status,last_live,seen_preview,preview_status):d.pop(i,None)
 
 def report():
     with lock:
         current()
-        return {i:('已暫停' if i in disabled else status.get(i,'等待檢查')) for i in feeds}
+        return {i:('已暫停' if i in disabled else ' · '.join(filter(None,[status.get(i,'等待直播'),preview_status.get(i)]))) for i in feeds}
 
 class Offline(Exception):pass
 
@@ -109,23 +114,61 @@ def capture(url):
     if r.returncode or not r.stdout:raise Offline('取幀失敗')
     return r.stdout
 
-def evaluate(i,data):
+def inspect_frame(i,data):
     with Image.open(io.BytesIO(data),formats=['JPEG']) as im:
-        if im.width<320 or im.height<180 or im.width*im.height>3000000:return '無有效尺寸'
+        if im.width<320 or im.height<180 or im.width*im.height>3000000:raise Offline('無有效尺寸')
         small=im.resize((96,54)).convert('L')
-        if small.getextrema()[1]<5:return '黑畫面'
-        now=time.time()
-        hour=(now/3600+8)%24
-        if i!=0 and (hour>=20 or hour<5):
-            sky=ImageStat.Stat(small.crop((10,10,86,25))).median[0]
-            center=ImageStat.Stat(small.crop((10,10,86,43))).median[0]
-            if sky>=115 and center>=85:return '夜間疑似日景'
-        revision=hashlib.sha256(data).hexdigest()[:24]
+        if small.getextrema()[1]<5:raise Offline('黑畫面')
+        hour=(time.time()/3600+8)%24
+        sky=ImageStat.Stat(small.crop((10,10,86,25))).median[0]
+        center=ImageStat.Stat(small.crop((10,10,86,43))).median[0]
+        mismatch=i!=0 and (((hour>=20 or hour<5) and sky>=115 and center>=85)
+                          or (8<=hour<17 and sky<35 and center<45))
+        return hashlib.sha256(im.convert('RGB').tobytes()).hexdigest()[:24],mismatch
+
+def evaluate(i,data):
+    revision,mismatch=inspect_frame(i,data)
+    if mismatch:return '日夜不符'
+    if i in disabled:return '已暫停'
+    if last_live.get(i)==revision:return '畫面未變'
+    last_live[i]=revision
+    latest[i]=(int(time.time()*1000),data,revision,False,'live')
+    preview_status.pop(i,None)
+    return '擷取成功'
+
+def live_ready(i):
+    v=latest.get(i)
+    return v and v[4]=='live' and not v[3] and time.time()*1000-v[0]<60000
+
+def preview(i):
+    with lock:
+        if i in disabled or live_ready(i):return
+        gen=generation[i]
+    try:
+        url='https://i.ytimg.com/vi/'+feeds[i]+'/hqdefault_live.jpg?t='+str(int(time.time()//25))
+        with urlopen(Request(url,headers={'Cache-Control':'no-cache'}),timeout=6) as r:
+            data=r.read(600001)
+        if len(data)>600000:raise Offline('預覽過大')
+        revision,mismatch=inspect_frame(i,data)
         with lock:
-            if i in disabled:return '已暫停'
-            if i in latest and latest[i][2]==revision:return '畫面未變'
-            latest[i]=(int(now*1000),data,revision,False)
-            return '擷取成功'
+            if gen!=generation[i] or i in disabled or live_ready(i):return
+            now=time.time()
+            old=seen_preview.get(i)
+            seen_preview[i]=(now,revision)
+            reason=('日夜不符' if mismatch else '等待比對' if not old or now-old[0]>=60
+                    else '未變' if old[1]==revision else '')
+            v=latest.get(i)
+            if v and v[4]=='preview' and v[2]==revision:
+                fade(i)
+            else:
+                latest[i]=(int(now*1000),data,revision,False,'preview')
+                if reason:fade(i)
+            preview_status[i]='預覽'+(reason or '已更新')
+    except Exception:
+        with lock:
+            if gen!=generation[i] or live_ready(i):return
+            fade(i)
+            preview_status[i]='預覽無法讀取'
 
 def sample(i):
     with lock:
@@ -153,7 +196,9 @@ def sample(i):
             failures[i]=0
             delay=25
         else:
-            fade(i)
+            if i in latest and latest[i][4]=='live':
+                fade(i)
+                preview_due[i]=0
             if msg!='畫面未變':streams.pop(i,None)
             failures[i]=min(4,failures.get(i,0)+1)
             delay=25 if msg=='畫面未變' else 30*2**(failures[i]-1)
@@ -162,12 +207,18 @@ def sample(i):
 def collect():
     # Keep slow or inaccessible sources from holding up the entire rotation.
     running={}
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    checks={}
+    with ThreadPoolExecutor(max_workers=2) as pool, ThreadPoolExecutor(max_workers=2) as previews:
         while True:
             active.wait()
             active.clear()
             while time.monotonic()<until:
                 with lock:
+                    checks={i:f for i,f in checks.items() if not f.done()}
+                    for i in feeds:
+                        if i not in disabled and i not in checks and not live_ready(i) and preview_due[i]<=time.monotonic():
+                            preview_due[i]=time.monotonic()+25
+                            checks[i]=previews.submit(preview,i)
                     running={i:f for i,f in running.items() if not f.done()}
                     ready=[i for i in feeds if i not in disabled and i not in running and due[i]<=time.monotonic()]
                     ready.sort(key=lambda i:(i not in streams,due[i]))

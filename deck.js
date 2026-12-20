@@ -14,7 +14,7 @@ async function refreshShots(){
      fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
    }
    for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
-   await Promise.allSettled(list.map(async({i,at,credit,revision,stale=false})=>{
+   await Promise.allSettled(list.map(async({i,at,credit,revision,source:kind,stale=false})=>{
      if(slots[i])return;
      const existing=remote.get(i);
      if(existing?.at===at&&existing.revision===revision&&!!existing.stale===stale)return;
@@ -26,7 +26,7 @@ async function refreshShots(){
      const img=await createImageBitmap(await r.blob());
      try{
        const source=remote.get(i)||{public:true};
-       source.stale=stale;source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
+       source.kind=kind;source.stale=stale;source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
      }finally{img.close()}
    }));
  }catch{for(const [i,v] of remote)if(v.credit)gray(v);else remote.delete(i)}finally{polling=false;label()}
@@ -100,14 +100,14 @@ function label(){
      if(!ready.includes(index)||rotate)index=ready.find(i=>i>index)??ready[0];
      const slot=all[index],place=slot.place||names[index];
      const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
-     frames.unshift({stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
+     frames.unshift({preview:slot.kind==="preview",stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
      liveCount++;
    }
    since=t;
  }
- const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 灰階 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
+ const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 非即時 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
- text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale).length+' 處即時 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.stale&&!all[i]?.credit?'灰階 · 最後擷取 '+localTime(all[i].at):all[i]?.credit&&ready.includes(i)?(all[i].stale?'灰階 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
+ text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale&&all[i].kind!=='preview').length+' 處直播／分享 · '+ready.filter(i=>!all[i].stale&&all[i].kind==='preview').length+' 處更新預覽 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.stale&&!all[i]?.credit?'灰階 · 最後擷取 '+localTime(all[i].at):all[i]?.credit&&ready.includes(i)?(all[i].kind==='preview'?'YouTube 預覽 · ':'直播單幀 · ')+(all[i].stale?'灰階非即時 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
 function dispose(slot){
  if(!slot)return;

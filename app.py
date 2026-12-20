@@ -135,7 +135,7 @@ def camera_list():
         for key,(_,_,stamp,_) in list(cameras.items()):
             if now-stamp>=60000:del cameras[key]
         rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items()]
-        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'credit':snapshots.labels[i]+' · 直播單幀'} for i,v in snapshots.current().items() if i not in cameras]
+        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'source':v[4],'credit':snapshots.labels[i]+(' · 直播單幀' if v[4]=='live' else ' · 預覽圖')} for i,v in snapshots.current().items() if i not in cameras]
 
 def prune_cameras():
     while True:
