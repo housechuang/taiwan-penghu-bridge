@@ -1,0 +1,38 @@
+name: Archive deployed exhibit
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'archive/shots/**'
+      - 'archive/versions.json'
+      - 'archive/README.txt'
+      - 'AGENTS.md'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: bridge-capture
+  cancel-in-progress: false
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Capture only the matching public release
+        run: |
+          python archive/capture.py "$GITHUB_SHA" "$(git show -s --format=%cI HEAD)" "$(git show -s --format=%s HEAD)" 600
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add archive/versions.json archive/shots
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive exhibit ${GITHUB_SHA:0:8}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

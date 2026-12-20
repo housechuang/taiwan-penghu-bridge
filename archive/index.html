@@ -26,7 +26,7 @@ dialog img{max-height:68vh;background:#142c32;margin:10px 0}dialog h2{margin:0}d
 <main><header><b>一座不存在的橋　／　臺澎連結指數</b><a href="/exhibit">返回展演畫面 ↗</a></header>
 <h1>創作紀錄</h1>
 <div class="bar"><button id="versions" aria-pressed="true">改版截圖</button><button id="texts" aria-pressed="false">對話原文</button><button id="order">由新到舊 ↓</button><input type="search" id="find" aria-label="搜尋紀錄" placeholder="搜尋版本、日期或改版內容"></div>
-<p id="intro">前 62 筆為歷史版本重現。使用各次提交的前端與重現時的資料，部分即時來源缺席，便條為示範文字。僅修改後端時，畫面可能相同。時間皆為臺灣時間。</p>
+<p id="intro">前 62 筆為歷史版本重現。使用各次提交的前端與重現時的資料，部分即時來源缺席，便條為示範文字。僅修改後端時，畫面可能相同。上線截圖排除觀眾留言及監視器。時間皆為臺灣時間。</p>
 <section id="gate" hidden><b>創作者專用</b><p>輸入展演網站的管理金鑰以查看原文與下載完整備份。關閉分頁或重新整理即重新上鎖。</p>
 <form id="login"><input type="password" autocomplete="off" required id="key" aria-label="管理金鑰" placeholder="管理金鑰"><button class="primary">查看對話原文</button></form></section>
 <div class="row"><div id="count" role="status"></div><div id="tools" hidden><button id="save">下載原文與截圖 ZIP</button> <button id="lock">上鎖</button></div></div>
@@ -41,7 +41,7 @@ function node(parent,type,txt='',cls=''){const el=document.createElement(type);e
 function zoom(i){
  at=(i+visible.length)%visible.length;const v=visible[at];
  $('name').textContent=v.version+' · '+v.title;$('photo').src=$('download').href=url(v.id);$('photo').alt=v.title;
- $('description').textContent=(v.ref?'提交 '+date(v.date)+'　／　重現截圖 ':'改版完成截圖 ')+date(v.shot)+'　·　'+(at+1)+' / '+visible.length;
+ $('description').textContent=(v.ref?'提交 '+date(v.date)+(v.kind==='live'?'　／　上線截圖 ':'　／　重現截圖 '):'改版完成截圖 ')+date(v.shot)+'　·　'+(at+1)+' / '+visible.length;
  if(!$('zoom').open)$('zoom').showModal()
 }
 $('prev').onclick=()=>zoom(at-1);$('next').onclick=()=>zoom(at+1);$('close').onclick=()=>$('zoom').close();
@@ -65,7 +65,7 @@ function render(){
   for(const [i,t] of rows){
    const card=node($('letters'),'article');card.id='msg'+i;
    const bar=node(card,'div','','row');node(bar,'small','原文　'+pad(i));
-   for(const v of historyRows.filter(r=>r.related===i))node(bar,'button','截圖 '+pad(v.id)+' ↗','link').onclick=()=>{visible=historyRows;zoom(v.id-1)};
+   for(const v of historyRows.filter(r=>r.related===i))node(bar,'button','截圖 '+pad(v.id)+' ↗','link').onclick=()=>{visible=historyRows;zoom(historyRows.indexOf(v))};
    node(card,'pre',t)
   }
   if(focusId){$('msg'+focusId)?.scrollIntoView({block:'center'});focusId=0}
@@ -79,7 +79,7 @@ function render(){
   const c=node(card,'div','','content'),meta=node(c,'div','','row meta');
   node(meta,'b',pad(v.id)+'　'+v.version);node(meta,'small',date(v.date));
   node(c,'h2',v.title);
-  const line=node(c,'div','','row');node(line,'small',v.ref?'重現截圖':'完成截圖');
+  const line=node(c,'div','','row');node(line,'small',v.kind==='live'?'上線截圖':v.ref?'重現截圖':'完成截圖');
   if(v.related)node(line,'button','原文 '+pad(v.related)+' ↗','link').onclick=()=>mode(true,v.related);
   if(v.ref){const a=node(line,'a',v.ref.slice(0,7),'link');a.href='https://github.com/housechuang/taiwan-penghu-bridge/commit/'+v.ref;a.target='_blank';a.rel='noopener'}
  })
@@ -100,5 +100,19 @@ $('save').onclick=async()=>{
 };
 function lock(){token='';letters=null;$('key').value='';$('find').value='';render()}
 $('lock').onclick=lock;window.addEventListener('pagehide',lock);
-fetch('/archive/versions.json').then(r=>r.json()).then(rows=>{historyRows=rows;render()}).catch(()=>$('count').textContent='版本清單暫時無法載入，請重新整理。');
+async function updates(){
+ if(document.hidden||$('zoom').open)return;
+ try{
+  const r=await fetch('/archive/versions.json',{cache:'no-store'});
+  if(!r.ok)throw Error();
+  const rows=await r.json();
+  if(rows.length!==historyRows.length){historyRows=rows;render()}
+  if(writing&&letters&&token){
+   const k=token;
+   const next=await (await request('',k)).json();
+   if(token===k&&letters&&next.length!==letters.length){letters=next;render()}
+  }
+ }catch{if(!historyRows.length)$('count').textContent='版本清單暫時無法載入，請重新整理。'}
+}
+updates();setInterval(updates,60000);document.addEventListener('visibilitychange',updates);
 </script></html>

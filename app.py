@@ -269,7 +269,12 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/sea.js':return self.send(200,(ROOT/'sea.js').read_bytes(),'text/javascript; charset=utf-8')
         if path=='/api/state':return self.js(200,state())
         if path=='/health':return self.js(200,{'ok':True})
-        if path in ('/','/index.html','/monitor','/admin','/exhibit'):return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+        if path in ('/','/index.html','/monitor','/admin','/exhibit'):
+            rev=os.getenv('RENDER_GIT_COMMIT','')
+            body=(ROOT/'index.html').read_bytes()
+            if re.fullmatch('[0-9a-f]{40}',rev):
+                body=body.replace(b'__RELEASE_SHA__',rev.encode(),1)
+            return self.send(200,body,'text/html; charset=utf-8')
         m_asset=re.fullmatch(r'/assets/bridge-(0[1-9]|10)(\.gif|-poster\.png)',path)
         if m_asset:
             p=ROOT/path.lstrip('/')
