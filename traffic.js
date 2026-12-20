@@ -170,7 +170,8 @@ function trafficLabel(ctx,ms,k,msg,alpha=1){
  const w=Math.min(372,Math.ceil(ctx.measureText(msg).width)+24);
  const p=window.labelPosition(k,Math.floor(ms/10000),sea?372:380,31,sea?'water':'sky');
  ctx.translate(p.x,p.y);ctx.globalAlpha=.9*alpha;
- ctx.fillStyle='#082232bf';ctx.beginPath();ctx.roundRect(0,0,w,31,7);ctx.fill();
+ ctx.fillStyle='#08223270';ctx.beginPath();ctx.roundRect(0,0,w,31,7);ctx.fill();
+ ctx.shadowColor='#041724';ctx.shadowBlur=3;ctx.shadowOffsetY=1;
  ctx.fillStyle=sea?'#99ffeb':'#ffdc75';
  const age=window.labelAge?.(k,Math.floor(ms/10000))??1600;
  if(window.decodeInk)window.decodeInk(ctx,msg,12,20,age,w-24);

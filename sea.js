@@ -59,15 +59,16 @@ function caption(c,dx,stamp,i,n,progress,height,alpha=1,region=""){
   const accent=sea?'#82f5eb':'#ffdc88';
   c.save();c.translate(x,top);c.globalAlpha=.9*alpha;const age=Math.max(0,progress*10000-(alpha<1&&progress<.25?1000:progress>=.2&&progress<1?1000:0));
   const ink=(str,x,y)=>window.decodeInk?window.decodeInk(c,str,x,y,age):c.fillText(str,x,y);
-  c.fillStyle='#0a2230bf';c.beginPath();c.roundRect(0,0,width,65,8);c.fill();
+  c.fillStyle='#0a223070';c.beginPath();c.roundRect(0,0,width,65,8);c.fill();
   c.fillStyle=accent;c.fillRect(0,9,4,29);
+  c.save();c.shadowColor='#041724';c.shadowBlur=3;c.shadowOffsetY=1;
   c.font='600 18px system-ui';c.textBaseline='middle';
   ink((sea?'浪況預報':'衛星雲圖')+'   '+region,14,17);
   c.textAlign='right';ink((i+1)+' / '+n,width-14,17);c.textAlign='left';
   c.fillStyle='#ffffff';c.font='500 17px system-ui';
   ink((sea?'預報 ':'觀測 ')+date+'（臺灣）',14,42);
   if(sea){c.textAlign='right';ink('平均 '+height.toFixed(1)+' m',width-14,42)}
-  c.fillStyle=accent;
+  c.restore();c.fillStyle=accent;
   const w=(width-28-5*(n-1))/n;
   for(let j=0;j<n;j++){
     const left=14+j*(w+5);
