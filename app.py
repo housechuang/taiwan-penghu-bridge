@@ -144,7 +144,7 @@ def prune_cameras():
 
 # Short-lived, shared playback. Only the current note leaves the server.
 NOTES=deque()
-MAIL_OPEN=False
+MAIL_OPEN=True
 NEXT_SIDE='left'
 SENDERS={}
 def notes_status(now):
