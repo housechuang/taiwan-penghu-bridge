@@ -1,0 +1,100 @@
+[
+  {
+    "id": 0,
+    "name": "澎湖機場候補櫃檯",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=C6V5SLvLHVo",
+    "permission": ""
+  },
+  {
+    "id": 1,
+    "name": "南海遊客中心碼頭",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=EhS2ixdDXSY",
+    "permission": ""
+  },
+  {
+    "id": 2,
+    "name": "七美南滬港碼頭",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=UOZdA4M4Lng",
+    "permission": ""
+  },
+  {
+    "id": 3,
+    "name": "北寮奎壁山摩西分海",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=YNCc2Xb3Ahk",
+    "permission": ""
+  },
+  {
+    "id": 4,
+    "name": "澎湖觀音亭海灣 B",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=AFhDLutdwAc",
+    "permission": ""
+  },
+  {
+    "id": 5,
+    "name": "菓葉觀日樓",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=-bv8pG-vk1Y",
+    "permission": ""
+  },
+  {
+    "id": 6,
+    "name": "隘門沙灘",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=nrUk484kIxc",
+    "permission": ""
+  },
+  {
+    "id": 7,
+    "name": "澎湖青灣",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=sJ7NWs2uK_I",
+    "permission": ""
+  },
+  {
+    "id": 8,
+    "name": "內垵遊憩區",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=T9QS6Y4i-9k",
+    "permission": ""
+  },
+  {
+    "id": 9,
+    "name": "澎湖觀音亭",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=tJSJMfxfivY",
+    "permission": ""
+  },
+  {
+    "id": 10,
+    "name": "澎湖東嶼坪嶼",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=bEaNjS7xCJ0",
+    "permission": ""
+  },
+  {
+    "id": 11,
+    "name": "隘門沙灘海象",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=cT8osP-vYps",
+    "permission": ""
+  },
+  {
+    "id": 12,
+    "name": "鎖港海灣",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=dHyIphM2vo8",
+    "permission": ""
+  },
+  {
+    "id": 13,
+    "name": "澎湖觀音亭海灣 A",
+    "enabled": false,
+    "url": "https://www.youtube.com/watch?v=fSE1qhkmadU",
+    "permission": ""
+  }
+]

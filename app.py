@@ -14,6 +14,10 @@ DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist
 DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
 KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
 ADMIN=os.getenv('ADMIN_TOKEN','')
+import secrets
+mac_keys={}
+mac_pending={}
+mac_active=set()
 
 def read_json(p,default):
     try:return json.loads(p.read_text(encoding='utf-8'))
@@ -120,6 +124,7 @@ def image_type(b):
 
 # One ephemeral, authenticated snapshot per preset. Never persist camera images.
 cameras={}
+mac_cameras={}
 mapshots={}
 AIR_LOCK=threading.Lock(); AIR_CACHE={'at':0,'payload':None}
 def map_list():
@@ -134,8 +139,14 @@ def camera_list():
     with LOCK:
         for key,(_,_,stamp,_) in list(cameras.items()):
             if now-stamp>=60000:del cameras[key]
-        rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items()]
-        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'source':v[4],'credit':snapshots.labels[i]+(' · 直播單幀' if v[4]=='live' else ' · 預覽圖')} for i,v in snapshots.current().items() if i not in cameras]
+        for i,v in list(mac_cameras.items()):
+            if now-v[0]>=30000 and not v[3]:
+                with Image.open(io.BytesIO(v[1])) as im:
+                    buf=io.BytesIO(); im.convert('L').save(buf,'JPEG',quality=85)
+                mac_cameras[i]=(v[0],buf.getvalue(),v[2],True)
+        rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items() if key not in mac_cameras]
+        rows += [{'i':i,'at':v[0],'revision':str(v[0])+('-gray' if v[3] else ''),'stale':v[3],'source':'live','credit':'Mac 本機 · 直播單幀'} for i,v in mac_cameras.items()]
+        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'source':v[4],'credit':snapshots.labels[i]+(' · 直播單幀' if v[4]=='live' else ' · 預覽圖')} for i,v in snapshots.current().items() if i not in cameras and i not in mac_cameras]
 
 def prune_cameras():
     while True:
@@ -238,6 +249,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length','0')
             self.end_headers()
             return
+        if path=='/bridge-mac-v3.zip':
+            buf=io.BytesIO()
+            with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
+                for name in ('capture.py','sources.json','start.command','README.txt'):
+                    z.write(ROOT/'mac'/name,'bridge-mac-v3/'+name)
+            return self.send(200,buf.getvalue(),'application/zip')
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
             return self.js(200,camera_list())
@@ -245,8 +262,10 @@ class Handler(BaseHTTPRequestHandler):
         cam=re.fullmatch(r'/camera/([0-9]|1[0-3])/([0-9]{13})[.]jpg',path)
         if cam:
             with LOCK:
-                manual=cameras.get(int(cam[1]))
-                shot=manual or snapshots.current().get(int(cam[1]))
+                camera_list()
+                local=mac_cameras.get(int(cam[1]))
+                manual=None if local else cameras.get(int(cam[1]))
+                shot=local or manual or snapshots.current().get(int(cam[1]))
             if shot and shot[0]==int(cam[2]) and (not manual or time.time()*1000-manual[2]<60000):
                 return self.send(200,shot[1],'image/jpeg')
             return self.js(404,{'error':'離線'})
@@ -317,6 +336,46 @@ class Handler(BaseHTTPRequestHandler):
                 sender=self.headers.get('CF-Connecting-IP') or self.headers.get('X-Forwarded-For',self.client_address[0]).split(',')[0].strip()
                 return self.js(*accept_note(json.loads(self.body(2048)),sender))
             except (ValueError,UnicodeError,RecursionError):return self.js(400,{'error':'請填妥三個欄位，署名與收件人各限 12 字，內文限 64 字。'})
+        ctl=re.fullmatch(r'/api/mac-control/([0-9]|1[0-3])/(issue|status|publish|stop)',path)
+        if ctl:
+            if not self.auth():return self.js(401,{'error':'管理驗證失敗'})
+            i,action=int(ctl[1]),ctl[2]
+            with LOCK:
+                if action in ('issue','stop'):
+                    mac_keys.pop(i,None);mac_pending.pop(i,None)
+                    mac_active.discard(i);mac_cameras.pop(i,None)
+                    if action=='issue':
+                        mac_keys[i]=secrets.token_urlsafe(32)
+                        return self.js(200,{'key':mac_keys[i]})
+                    return self.js(200,{'state':'已回復原來源'})
+                v=mac_pending.get(i)
+                if not v:return self.js(200,{'state':'尚未收到本機影像'})
+                stamp,data,count=v
+                age=int(time.time()*1000)-stamp
+                if action=='publish':
+                    if count<3 or age>=15000:return self.js(409,{'error':'請先連續收到三張約 10 秒間隔的新影像'})
+                    mac_active.add(i);mac_cameras[i]=(stamp,data,stamp,False)
+                return self.js(200,{'state':('展演中' if i in mac_active else '測試中')+' · '+str(count)+' 張 · '+str(age//1000)+' 秒前','preview':base64.b64encode(data).decode(),'stale':age>=30000})
+        local=re.fullmatch(r'/api/mac-camera/([0-9]|1[0-3])/([0-9]{13})',path)
+        if local:
+            i,stamp=map(int,local.groups())
+            key=mac_keys.get(i)
+            if not key or not hmac.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+key).encode()):return self.js(401,{'error':'影像金鑰錯誤'})
+            try:
+                if not -3000<=time.time()*1000-stamp<30000:raise ValueError('影像時間錯誤')
+                data=self.body(1500000)
+                with Image.open(io.BytesIO(data),formats=['JPEG']) as im:
+                    if im.size!=(1280,720):raise ValueError('需 1280 × 720 JPEG')
+                    buf=io.BytesIO(); im.convert('RGB').save(buf,'JPEG',quality=85)
+                with LOCK:
+                    prev,old,count=mac_pending.get(i,(0,None,0))
+                    if key!=mac_keys.get(i) or stamp<=prev or time.time()*1000-stamp>=30000:raise ValueError()
+                    if old==buf.getvalue():return self.js(409,{'error':'重複畫面'})
+                    count=count+1 if 6000<=stamp-prev<=15000 else 1
+                    mac_pending[i]=(stamp,buf.getvalue(),count)
+                    if i in mac_active:mac_cameras[i]=(stamp,buf.getvalue(),stamp,False)
+                return self.js(200,{'ok':True})
+            except (ValueError,OSError,Image.DecompressionBombError):return self.js(400,{'error':'無效影像或時間'})
         if not self.auth():return self.js(401,{'error':'管理金鑰未設定或不正確'})
         try:
             if path in ('/api/archive','/api/archive/zip'):
