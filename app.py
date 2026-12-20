@@ -148,12 +148,14 @@ MAIL_OPEN=False
 SENDERS={}
 def notes_status(now):
     while NOTES and NOTES[0]['end']<=now: NOTES.popleft()
-    current=NOTES[0] if NOTES and NOTES[0]['start']<=now<NOTES[0]['start']+11 else None
+    current=NOTES[0] if NOTES and NOTES[0]['start']<=now<NOTES[0]['start']+18 else None
     return {'active':MAIL_OPEN,'now':now,'total':len(NOTES),'current':current}
 
 def accept_note(data,sender):
     if not isinstance(data,dict):raise ValueError
-    note={}
+    paper=data.get('paper','sun')
+    if paper not in ('sun','sea','dusk'):raise ValueError
+    note={'paper':paper}
     for k,limit in (('from',12),('to',12),('message',64)):
         v=data.get(k)
         if not isinstance(v,str):raise ValueError
@@ -172,7 +174,7 @@ def accept_note(data,sender):
             return 409,{'error':'這封留言已經在佇列中。'}
         start=max(now+.5,NOTES[-1]['end'] if NOTES else 0)
         SENDERS[sender]=now+8
-        NOTES.append(dict(note,start=start,end=start+18))
+        NOTES.append(dict(note,start=start,end=start+24))
         return 201,{'wait':math.ceil(start-now)}
 
 class Handler(BaseHTTPRequestHandler):
@@ -299,8 +301,8 @@ class Handler(BaseHTTPRequestHandler):
                         if current and current['start']==expected:
                             NOTES.popleft()
                             for i,n in enumerate(NOTES):
-                                n['start']=time.time()+.5+i*18
-                                n['end']=n['start']+18
+                                n['start']=time.time()+.5+i*24
+                                n['end']=n['start']+24
                     else:
                         MAIL_OPEN=path.endswith('/open')
                         if not MAIL_OPEN:NOTES.clear();SENDERS.clear()
