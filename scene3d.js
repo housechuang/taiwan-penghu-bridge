@@ -414,7 +414,7 @@ function renderer(canvas){
    for(let i=0;alpha&&i<row.length;i++){
      const f=row[i],z0=near*pow(step,i-1+push),z1=z0*step;
      if(z0>=end)break;
-     if(!f.down&&t-f.at>=60000)continue;
+     // The deck queue already validates freshness. Stale grayscale frames stay visible.
      const lo=z0+(z1-z0)*.012,hi=z1-(z1-z0)*.012;
      parts.push({f,lo,hi});
      if(lo>12)breaks.add(lo);if(hi<end)breaks.add(hi);

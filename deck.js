@@ -90,6 +90,17 @@ function label(){
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
  const down=names.map((_,i)=>i).filter(i=>!ready.includes(i));
+ function makeFrame(i,birth){
+   const slot=all[i],place=slot.place||names[i];
+   const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
+   return {i,preview:slot.kind==="preview",stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth};
+ }
+ // Replace a changing source in place so its slot and caption move together.
+ for(let j=0;j<frames.length;j++){
+   const f=frames[j];
+   if(!f.down&&ready.includes(f.i)&&(!valid(f,t)||f.owner!==all[f.i]||f.stale!==!!all[f.i].stale))
+     frames[j]=makeFrame(f.i,f.birth);
+ }
  frames=frames.filter(f=>enabled&&!paused&&t-f.birth<48000&&(f.down?down.includes(f.i):!!f.stale===!!f.owner.stale&&valid(f,t)&&all.includes(f.owner)&&valid(f.owner,t)));
  if(enabled&&!paused&&(!frames.length||t-since>=3000)){
    if(!ready.length||(rotate&&down.length&&liveCount>=Math.min(3,ready.length))){
@@ -98,12 +109,18 @@ function label(){
      liveCount=0;
    }else{
      if(!ready.includes(index)||rotate)index=ready.find(i=>i>index)??ready[0];
-     const slot=all[index],place=slot.place||names[index];
-     const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
-     frames.unshift({preview:slot.kind==="preview",stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth:t});
+     frames.unshift(makeFrame(index,t));
      liveCount++;
    }
    since=t;
+ }
+ // Fill the visible spans immediately instead of waiting for eight rotations.
+ if(enabled&&!paused&&rotate&&ready.length&&frames.length<8){
+   const used=new Set(frames.map(f=>f.i));
+   for(const i of ready.slice().reverse()){
+     if(frames.length>=8)break;
+     if(!used.has(i))frames.push(makeFrame(i,t-1500-frames.length*3000));
+   }
  }
  const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 非即時 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
