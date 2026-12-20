@@ -145,6 +145,7 @@ def prune_cameras():
 # Short-lived, shared playback. Only the current note leaves the server.
 NOTES=deque()
 MAIL_OPEN=False
+NEXT_SIDE='left'
 SENDERS={}
 def notes_status(now):
     while NOTES and NOTES[0]['end']<=now: NOTES.popleft()
@@ -152,6 +153,7 @@ def notes_status(now):
     return {'active':MAIL_OPEN,'now':now,'total':len(NOTES),'current':current}
 
 def accept_note(data,sender):
+    global NEXT_SIDE
     if not isinstance(data,dict):raise ValueError
     paper=data.get('paper','sun')
     if paper not in ('sun','sea','dusk'):raise ValueError
@@ -174,7 +176,8 @@ def accept_note(data,sender):
             return 409,{'error':'這封留言已經在佇列中。'}
         start=max(now+.5,NOTES[-1]['end'] if NOTES else 0)
         SENDERS[sender]=now+8
-        NOTES.append(dict(note,start=start,end=start+24))
+        NOTES.append(dict(note,start=start,end=start+24,side=NEXT_SIDE))
+        NEXT_SIDE='right' if NEXT_SIDE=='left' else 'left'
         return 201,{'wait':math.ceil(start-now)}
 
 class Handler(BaseHTTPRequestHandler):

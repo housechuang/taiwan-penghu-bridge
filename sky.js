@@ -82,7 +82,11 @@ function sun(date){
 async function cloud(t){
   const cached=frames.find(f=>f.t===t);
   if(cached)return cached;
-  const image=new Image();image.src='/cloud/'+t+'.jpg';await image.decode();
+  const image=new Image();
+  const response=await fetch('/cloud/'+t+'.jpg',{signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('Cloud tile unavailable');
+  const url=URL.createObjectURL(await response.blob());
+  try{image.src=url;await image.decode()}finally{URL.revokeObjectURL(url)}
   return {t,image,views:new Map()};
 }
 function projected(frame,view){
@@ -104,7 +108,7 @@ function projected(frame,view){
   const low=percentile(.025),range=Math.max(30,percentile(.975)-low);
   for(let i=0;i<d.length;i+=4){
     const v=clamp((d[i]-low)/range);
-    d[i]=24+230*v;d[i+1]=65+188*v;d[i+2]=103+151*v;
+    d[i]=48+206*v;d[i+1]=93+160*v;d[i+2]=128+126*v;
     d[i+3]=177+77*Math.abs(2*v-1);
   }
   c.putImageData(pixels,0,0);
@@ -120,10 +124,15 @@ async function refresh(){
     if(!r.ok)return;
     const data=await r.json();offset=data.now*1000-Date.now();
 
-    const loaded=await Promise.allSettled(data.clouds.slice(-5).map(cloud));
-    frames=loaded.filter(e=>e.status==='fulfilled').map(e=>e.value);
+    // Publish each decoded tile immediately. A slow or failed tile must
+    // never block the other four, or discard usable cached observations.
+    await Promise.allSettled(data.clouds.slice(-5).reverse().map(async t=>{
+      const frame=await cloud(t);
+      frames=[...frames.filter(f=>f.t!==t),frame].sort((a,b)=>a.t-b.t).slice(-5);
+    }));
   }catch{}finally{loading=false}
 }
+setInterval(()=>{if(!frames.some(f=>(Date.now()+offset)/1000-f.t<10800))refresh()},12000);
 setInterval(refresh,60000);document.addEventListener('visibilitychange',refresh);
 $('cloud').oninput=()=>text('cloudOut',$('cloud').value+'%');
 function mount(svg){
@@ -144,8 +153,8 @@ function mount(svg){
     const now=Date.now()+offset,{alt,hour}=sun(new Date(now));
     const daylight=clamp((alt+9)/20),twilight=clamp(1-Math.abs(alt+1)/12);
     const grad=c.createLinearGradient(0,0,0,260);
-    grad.addColorStop(0,'#051532');grad.addColorStop(1,'#264968');
-    c.clearRect(0,0,1200,260);c.globalAlpha=.84*(1-daylight);c.fillStyle=grad;c.fillRect(0,0,1200,260);
+    grad.addColorStop(0,'#203f64');grad.addColorStop(1,'#5485a0');
+    c.clearRect(0,0,1200,260);c.globalAlpha=.72*(1-daylight);c.fillStyle=grad;c.fillRect(0,0,1200,260);
     const dusk=c.createLinearGradient(0,0,0,260);
     dusk.addColorStop(0,'#70457a');dusk.addColorStop(.73,'#fa8969');dusk.addColorStop(1,'#ffce85');
     c.fillStyle=dusk;c.globalAlpha=twilight*.79;c.fillRect(0,0,1200,260);
@@ -164,12 +173,19 @@ function mount(svg){
     const valid=frames.filter(f=>now/1000-f.t<10800);
     if(opacity&&valid.length){
       const phase=ms/10000,idx=Math.floor(phase)%valid.length;
-      const f=projected(valid[idx],window.bridgeViewAt(ms));
+      let f;
+      try{f=projected(valid[idx],window.bridgeViewAt(ms))}
+      catch{
+        frames=frames.filter(frame=>frame!==valid[idx]);
+        current=previous=null;
+        text('skyNote',status+' · 雲圖載入失敗，重新整理中');
+        return !!window.paintTraffic?.(c,ms,'air');
+      }
       if(current!==f){
         previous=valid.includes(current?.frame)?current:null;current=f;changed=ms;
       }
       let k=clamp((ms-changed)/2000);k=k*k*(3-2*k);
-      c.globalAlpha=Math.sqrt(opacity)*(.63+.37*daylight);
+      c.globalAlpha=Math.sqrt(opacity)*(.86+.14*daylight);
       if(previous&&k<1){
         mix.clearRect(0,0,1200,260);
         mix.globalCompositeOperation='lighter';

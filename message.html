@@ -13,26 +13,27 @@
 
 form{background:none;padding:0;box-shadow:none}fieldset{border:none;margin:0 0 26px;padding:0}legend{font-size:14px;margin-bottom:9px}.choices{display:flex;gap:10px}.choices input{position:absolute;opacity:0;width:1px;height:1px}.choices span{display:block;text-align:center;padding:10px 0;font:600 15px/1.6 system-ui;cursor:pointer;border-radius:3px}.choices input:checked+span{outline:2px solid #195a58;outline-offset:2px}.choices input:checked+span:before{content:"✓ "}.choices input:focus-visible+span{outline:3px dashed #195a58}
 .paper{padding:28px 20px 16px;margin-bottom:16px}input::placeholder,textarea::placeholder{color:#53645f}textarea{min-height:90px}svg{max-height:52px}h1{margin-top:10px}
-#letterBox{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:20em;font-size:min(2.95cqh,3.7cqw);pointer-events:none;filter:drop-shadow(.2em .55em .55em #102b3944)}
+#letterBox{position:absolute;z-index:4;left:16%;top:50%;transform:translate(-50%,-50%) scale(.8);width:20em;font-size:min(2.95cqh,1.66cqw);pointer-events:none;filter:drop-shadow(.2em .55em .55em #102b3944)}
 #letterBox .paper{padding:1.55em 1.55em 1.85em;min-height:13.8em;filter:none}
 .letterRoute{display:grid;gap:.24em;padding-bottom:.7em;border-bottom:1px dashed #253c4352;font:500 .86em/1.45 system-ui;overflow-wrap:anywhere}
 .letterRoute small{display:inline-block;width:4.8em;font:600 .76em monospace;letter-spacing:.12em;color:#385557}
 .letterText{font:500 1.04em/1.55 "Kaiti TC","DFKai-SB","Noto Serif TC",serif;letter-spacing:.025em;overflow-wrap:anywhere;margin-top:.85em;white-space:normal}
+#letterBox[data-side=right]{left:84%}
 @keyframes floatPaper{
- 0%{transform:translate(-50%,calc(52cqh + 15%)) rotate(-4deg);opacity:0}
- 14%{transform:translate(-42%,calc(36cqh - 36%)) rotate(2deg);opacity:1}
- 32%{transform:translate(-56%,calc(18cqh - 50%)) rotate(-3deg)}
- 51%{transform:translate(-43%,calc(-1cqh - 50%)) rotate(2deg)}
- 69%{transform:translate(-55%,calc(-19cqh - 50%)) rotate(-2deg)}
- 86%{transform:translate(-46%,calc(-36cqh - 64%)) rotate(3deg);opacity:1}
- 100%{transform:translate(-52%,calc(-52cqh - 115%)) rotate(-2deg);opacity:0}
+ 0%{transform:translate(-50%,calc(52cqh + 8%)) rotate(-3deg) scale(.8);opacity:0}
+ 14%{transform:translate(-48%,calc(36cqh - 36%)) rotate(1deg) scale(.79);opacity:1}
+ 32%{transform:translate(-53%,calc(18cqh - 50%)) rotate(-2deg) scale(.75)}
+ 51%{transform:translate(-47%,calc(-1cqh - 50%)) rotate(2deg) scale(.70)}
+ 69%{transform:translate(-54%,calc(-19cqh - 50%)) rotate(-2deg) scale(.61)}
+ 86%{transform:translate(-47%,calc(-36cqh - 60%)) rotate(2deg) scale(.49);opacity:1}
+ 100%{transform:translate(-51%,calc(-52cqh - 80%)) rotate(-1deg) scale(.36);opacity:0}
 }
 
 #preview{margin-bottom:10px;background:none;color:#195a58;border:1px solid #195a58}
 dialog{padding:0;border:0;width:min(96vw,650px);max-width:96vw;border-radius:6px;background:#f7f6ec;color:inherit}dialog::backdrop{background:#0a263aca}
-.sky{position:relative;container-type:size;overflow:hidden;height:min(67vh,640px);background:linear-gradient(#789cae,#f1e1c6 55%,#729994 55%,#305967)}
+.sky{position:relative;container-type:size;overflow:hidden;aspect-ratio:16/9;background:linear-gradient(#789cae,#f1e1c6 55%,#729994 55%,#305967)}
 .sky svg{position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0}
-dialog button{border-radius:0}#letterBox{font-size:min(2.95cqh,4cqw)}
+dialog button{border-radius:0}#letterBox{font-size:min(2.95cqh,1.66cqw)}
 @media(prefers-reduced-motion:reduce){#letterBox{animation:none!important}}
 </style>
 <main><header>一座不存在的橋 <small>TAIWAN ↝ PENGHU</small></header>
@@ -48,7 +49,7 @@ dialog button{border-radius:0}#letterBox{font-size:min(2.95cqh,4cqw)}
 <button type="button" id="preview">預覽飄動 · 不送出</button><button type="submit" disabled>確認展演狀態中</button><p id="reply" role="status"></p></form>
 <footer><span>臺澎連結指數</span><small>23°34′ N　119°34′ E</small></footer></main>
 <dialog aria-label="便條飄動預覽"><div class="sky">
-<svg viewBox="0 0 400 600" preserveAspectRatio="none"><circle cx="298" cy="227" r="40" fill="#fff2cc"/><path d="M0 330L50 306 80 310 106 326 162 317 197 330 300 312 365 320 400 308V331H0" fill="#45666d"/><path d="M50 600C485 402 -40 413 203 330C-7 413 559 400 352 600" fill="#e8e1cc" stroke="#ffffff" stroke-width="2"/></svg>
+<svg viewBox="0 0 400 600" preserveAspectRatio="none"><circle cx="298" cy="227" r="40" fill="#fff2cc"/><path d="M0 330L50 306 80 310 106 326 162 317 197 330 300 312 365 320 400 308V331H0" fill="#45666d"/><path d="M132 600C410 402 8 413 203 330C35 413 450 400 268 600" fill="#e8e1cc" stroke="#ffffff" stroke-width="2"/></svg>
 <div id="letterBox"><div class="paper" data-paper="sun"><div class="letterRoute"><span><small>FROM</small><bdi></bdi></span><span><small>TO</small><bdi></bdi></span></div><div class="letterText"></div></div></div></div>
 <button type="button">關閉預覽</button></dialog>
 <script>
@@ -57,12 +58,14 @@ function preview(){form.querySelector('.paper').dataset.paper=form.elements.pape
 form.addEventListener('change',preview);window.addEventListener('pageshow',preview);
 body.oninput=()=>form.querySelector('output').textContent=body.value.length+' / 64';
 const demo=document.querySelector('dialog'),box=demo.querySelector('#letterBox');
+function swapSide(){box.dataset.side=box.dataset.side==='left'?'right':'left'}
+box.addEventListener('animationiteration',swapSide);
 document.querySelector('#preview').onclick=()=>{
  const fields=form.elements;
  box.querySelector('.paper').dataset.paper=fields.paper.value;
  box.querySelectorAll('bdi').forEach((el,i)=>{const f=fields[i?'to':'from'];el.textContent=f.value.trim()||f.placeholder});
  box.querySelector('.letterText').textContent=body.value.trim()||body.placeholder;
- demo.showModal();box.style.animation='none';void box.offsetWidth;box.style.animation='floatPaper 18s linear infinite';
+ swapSide();demo.showModal();box.style.animation='none';void box.offsetWidth;box.style.animation='floatPaper 18s linear infinite';
 };
 demo.querySelector('button').onclick=()=>demo.close();
 let busy=false,active=false,again=0;

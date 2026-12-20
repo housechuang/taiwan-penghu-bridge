@@ -10,7 +10,7 @@ async function update(){
   if(!active()||busy)return;
   busy=true;
   try{
-    const r=await fetch('/api/wind',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+    const r=await fetch('/api/wind',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error();
     const data=await r.json();
     if(data.grid?.length!==21||!data.grid.every(v=>v.length===2&&v.every(Number.isFinite)))throw Error();
