@@ -402,6 +402,7 @@ function renderer(canvas){
    ink.drawImage(img,0,srcY,img.width,srcH,-.014*img.width,-more,1.028*img.width,sh+2*more);
    ink.restore();
  }
+ const appeared=new WeakMap();
  function paint(ms,level,row,alpha,weather){
    camera=makeModel(level,ms/1000,weather);
    ink.setTransform(scale,0,0,scale,0,0);ink.clearRect(0,0,1200,675);
@@ -490,10 +491,12 @@ function renderer(canvas){
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-lift);ctx.stroke();
      ctx.fillStyle='#ffe2a0';ctx.beginPath();ctx.arc(0,0,3,0,2*PI);ctx.fill();
      ctx.translate(0,-lift);ctx.transform(1,-.055,.08,1,0,0);
-     ctx.translate(-105,-50);window.revealLabel?.(ctx,210,56,fade);ctx.translate(105,50);
+     if(!appeared.has(f))appeared.set(f,ms);
+     const age=(ms-appeared.get(f))*1.25;
      ctx.textAlign='center';ctx.strokeStyle='rgba(5,24,36,.88)';
      function caption(str,h,font,color){
        ctx.font=font;ctx.lineWidth=3.6;
+       if(window.decodeInk){ctx.fillStyle=color;window.decodeInk(ctx,str,0,h,age,200,true);return}
        ctx.strokeText(str,0,h,200);
        ctx.fillStyle=color;ctx.fillText(str,0,h,200);
      }
