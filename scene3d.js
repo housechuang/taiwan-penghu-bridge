@@ -483,25 +483,26 @@ function renderer(canvas){
      if(!fade)continue;
      const size=pow(19.5/z,.79);
      const lift=9+1.8*sin(ms*.0026+f.birth*.001);
+     const ink=(f.down||f.stale||f.preview)?'#ffdf39':'#45ff87';
      const stamp=f.down?'離線':(f.stale?'非即時 ':f.preview?'預覽取得 ':f.stream?'直播擷取 ':'擷取 ')+new Date(f.at+28800000).toISOString().slice(5,19).replace('T',' ').replace('-','/');
      ctx.save();ctx.globalAlpha=fade;
      ctx.translate(x,y);ctx.scale(size,size);ctx.rotate(-Math.atan(section.bank));
      ctx.shadowColor='#041d30';ctx.shadowBlur=4*size;ctx.shadowOffsetY=2*size;
-     ctx.strokeStyle='#ffdf98';ctx.lineWidth=1.7;
+     ctx.strokeStyle=ink;ctx.lineWidth=1.7;
      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-lift);ctx.stroke();
-     ctx.fillStyle='#ffe2a0';ctx.beginPath();ctx.arc(0,0,3,0,2*PI);ctx.fill();
+     ctx.fillStyle=ink;ctx.beginPath();ctx.arc(0,0,3,0,2*PI);ctx.fill();
      ctx.translate(0,-lift);ctx.transform(1,-.055,.08,1,0,0);
      if(!appeared.has(f))appeared.set(f,ms);
      const age=(ms-appeared.get(f))*1.25;
      ctx.textAlign='center';ctx.strokeStyle='rgba(5,24,36,.88)';
      function caption(str,h,font,color){
        ctx.font=font;ctx.lineWidth=3.6;
-       if(window.decodeInk){ctx.fillStyle=color;window.decodeInk(ctx,str,0,h,age,200,true);return}
+       if(window.decodeInk){ctx.fillStyle=color;window.decodeInk(ctx,str,0,h,age,200,true,true);return}
        ctx.strokeText(str,0,h,200);
        ctx.fillStyle=color;ctx.fillText(str,0,h,200);
      }
-     caption(f.place+(f.preview?' · YT 預覽':''),-24,'bold 21px system-ui','#fffdf3');
-     caption(stamp,-4,'600 16px system-ui','#ffdf99');
+     caption(f.place+(f.preview?' · YT 預覽':''),-24,'bold 21px system-ui',ink);
+     caption(stamp,-4,'600 16px system-ui',ink);
      ctx.restore();
    }
    return camera;
