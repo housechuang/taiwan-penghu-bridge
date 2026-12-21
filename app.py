@@ -14,7 +14,7 @@ DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist
 DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
 KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
 ADMIN=os.getenv('ADMIN_TOKEN','')
-import secrets
+import secrets,muse
 mac_keys={}
 mac_pending={}
 mac_active=set()
@@ -144,9 +144,11 @@ def camera_list():
                 with Image.open(io.BytesIO(v[1])) as im:
                     buf=io.BytesIO(); im.convert('L').save(buf,'JPEG',quality=85)
                 mac_cameras[i]=(v[0],buf.getvalue(),v[2],True)
-        rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items() if key not in mac_cameras]
-        rows += [{'i':i,'at':v[0],'revision':str(v[0])+('-gray' if v[3] else ''),'stale':v[3],'source':'live','credit':'Mac 本機 · 直播單幀'} for i,v in mac_cameras.items()]
-        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'source':v[4],'credit':snapshots.labels[i]+(' · 直播單幀' if v[4]=='live' else ' · 預覽圖')} for i,v in snapshots.current().items() if i not in cameras and i not in mac_cameras]
+        batch=muse.current()
+        combined={**mac_cameras,**batch}
+        rows=[{'i':key,'at':value[0],'stale':value[3]} for key,value in cameras.items() if key not in combined]
+        rows += [{'i':i,'at':v[0],'revision':str(v[0])+('-gray' if v[3] else ''),'stale':v[3],'source':'live','credit':'Muse · 接收' if i in batch else 'Mac 本機 · 直播單幀','ttl':muse.STALE if i in batch else 60000} for i,v in combined.items()]
+        return rows+[{'i':i,'at':v[0],'revision':v[2]+('-gray' if v[3] else ''),'stale':v[3],'source':v[4],'credit':snapshots.labels[i]+(' · 直播單幀' if v[4]=='live' else ' · 預覽圖')} for i,v in snapshots.current().items() if i not in cameras and i not in combined]
 
 def prune_cameras():
     while True:
@@ -263,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
         if cam:
             with LOCK:
                 camera_list()
-                local=mac_cameras.get(int(cam[1]))
+                local=muse.current().get(int(cam[1])) or mac_cameras.get(int(cam[1]))
                 manual=None if local else cameras.get(int(cam[1]))
                 shot=local or manual or snapshots.current().get(int(cam[1]))
             if shot and shot[0]==int(cam[2]) and (not manual or time.time()*1000-manual[2]<60000):
@@ -336,6 +338,50 @@ class Handler(BaseHTTPRequestHandler):
                 sender=self.headers.get('CF-Connecting-IP') or self.headers.get('X-Forwarded-For',self.client_address[0]).split(',')[0].strip()
                 return self.js(*accept_note(json.loads(self.body(2048)),sender))
             except (ValueError,UnicodeError,RecursionError):return self.js(400,{'error':'請填妥三個欄位，署名與收件人各限 12 字，內文限 64 字。'})
+        if path=='/api/muse':
+            if not self.auth():return self.js(401,{'error':'請確認管理金鑰'})
+            try:
+                req=json.loads(self.body(2048))
+                if not isinstance(req,dict):raise ValueError()
+                action=req.get('action')
+                i=req.get('i')
+                result={}
+                with LOCK:
+                    if action=='issue' and req.get('approved') is True:
+                        result['key']=muse.issue(req.get('ids'))
+                    elif action in ('pause','resume','preview') and type(i) is int and 0<=i<14:
+                        if action=='pause':
+                            muse.paused.add(i)
+                            muse.frames.pop(i,None)
+                        elif action=='resume':
+                            muse.paused.discard(i)
+                        elif i in muse.frames:
+                            result['preview']=base64.b64encode(muse.frames[i]['data']).decode()
+                    elif action!='status':raise ValueError()
+                    result['rows']=muse.status()
+                return self.js(200,result)
+            except (ValueError,RecursionError):return self.js(400,{'error':'請確認授權與景點設定'})
+        upload=re.fullmatch(r'/upload/(0[0-9]|1[0-3])',path)
+        if upload:
+            i=int(upload[1])
+            auth=self.headers.get('Authorization','')
+            with LOCK:
+                if not muse.allowed(auth,i):return self.js(401,{'error':'請確認批次金鑰、授權範圍與暫停狀態'})
+            if self.headers.get_content_type() not in ('image/jpeg','image/png','image/webp'):
+                return self.js(415,{'error':'請直接傳送 JPEG、PNG 或 WebP'})
+            if not muse.LIMIT.acquire(False):return self.js(503,{'error':'請錯開上傳時間'})
+            try:
+                self.connection.settimeout(12)
+                raw=self.body(4000000)
+                stamp=muse.now()
+                data=muse.encode(raw)
+                with LOCK:
+                    if not muse.allowed(auth,i):return self.js(401,{'error':'授權已變更'})
+                    reply=muse.accept(i,stamp,data)
+                return self.js(*reply)
+            except (ValueError,OSError,Image.DecompressionBombError,SyntaxError):
+                return self.js(400,{'error':'無效圖片或超出 4 MB / 900 萬像素'})
+            finally:muse.LIMIT.release()
         ctl=re.fullmatch(r'/api/mac-control/([0-9]|1[0-5])/(issue|status|publish|stop)',path)
         if ctl:
             if not self.auth():return self.js(401,{'error':'管理驗證失敗'})

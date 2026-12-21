@@ -15,7 +15,7 @@ async function refreshShots(){
      fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
    }
    for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
-   await Promise.allSettled(list.map(async({i,at,credit,revision,source:kind,stale=false})=>{
+   await Promise.allSettled(list.map(async({i,at,credit,revision,ttl,source:kind,stale=false})=>{
      if(slots[i])return;
      const existing=remote.get(i);
      if(existing?.at===at&&existing.revision===revision&&!!existing.stale===stale)return;
@@ -27,7 +27,7 @@ async function refreshShots(){
      const img=await createImageBitmap(await r.blob());
      try{
        const source=remote.get(i)||{public:true};
-       source.kind=kind;source.stale=stale;source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
+       source.ttl=ttl;source.kind=kind;source.stale=stale;source.revision=revision;source.credit=credit;source.image=frame(img,img.width,img.height);source.at=at;remote.set(i,source);
      }finally{img.close()}
    }));
  }catch{for(const [i,v] of remote)if(v.credit)gray(v);else remote.delete(i)}finally{polling=false;label()}
@@ -84,10 +84,10 @@ $('unpublishShot').onclick=()=>{const i=+$('place').value;withdraw(i,slots[i])};
 const slots=names.map(()=>null);
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
 let index=-1,since=0,pending=null,frames=[];
-const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<60000)&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&(slot.stale||!slot.track.muted));
+const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<(slot.ttl||60000))&&slot.at<=t&&(!slot.modified||t-slot.modified<60000)&&(!slot.track||slot.track.readyState==='live'&&(slot.stale||!slot.track.muted));
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
- for(const v of remote.values())if(v.credit&&t-v.at>=60000)gray(v);
+ for(const v of remote.values())if(v.credit&&t-v.at>=(v.ttl||60000))gray(v);
  const all=slots.map((v,i)=>v||remote.get(i));
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
@@ -95,7 +95,7 @@ function label(){
  function makeFrame(i,birth){
    const slot=all[i],place=slot.place||names[i];
    const credit=slot.public?(slot.credit||'展演快照'):slot.url?new URL(slot.url).hostname:'分頁截圖';
-   return {i,preview:slot.kind==="preview",stream:!!slot.credit,stale:!!slot.stale,owner:slot,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth};
+   return {i,preview:slot.kind==="preview",stream:!!slot.credit,stale:!!slot.stale,owner:slot,ttl:slot.ttl,image:slot.image,at:slot.at,modified:slot.modified,place,credit,birth};
  }
  // Replace a changing source in place so its slot and caption move together.
  for(let j=0;j<frames.length;j++){
@@ -124,7 +124,7 @@ function label(){
      if(!used.has(i))frames.push(makeFrame(i,t-1500-frames.length*3000));
    }
  }
- const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].stale?' · 非即時 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
+ const msg=!enabled||paused?'橋面快照已關閉':frames[0].down?frames[0].place+' · 離線':frames[0].credit+' · '+frames[0].place+(frames[0].credit==='Muse · 接收'?(frames[0].stale?' · 非即時 · 最後接收 ':' '):frames[0].stale?' · 非即時 · 最後擷取 ':' · 擷取 ')+localTime(frames[0].at)+'（臺灣）';
  text('deckNote',msg);text('deckCredit',msg);
  text('roadStatus','澎湖影像 · '+ready.filter(i=>!all[i].stale&&all[i].kind!=='preview').length+' 處直播／分享 · '+ready.filter(i=>!all[i].stale&&all[i].kind==='preview').length+' 處更新預覽 · '+ready.filter(i=>all[i].stale).length+' 處灰階\n'+names.map((name,i)=>name+'　'+(all[i]?.stale&&!all[i]?.credit?'灰階 · 最後擷取 '+localTime(all[i].at):all[i]?.credit&&ready.includes(i)?(all[i].kind==='preview'?'YouTube 預覽 · ':'直播單幀 · ')+(all[i].stale?'灰階非即時 · '+(cloud[i]||'未更新')+' · 最後擷取 '+localTime(all[i].at):'雲端 '+localTime(all[i].at).slice(11)):ready.includes(i)?(all[i].public||all[i].onAir&&all[i].sent?'公開 ':'本機 ')+localTime(all[i].at).slice(11):'離線'+(slots[i]?.state?' · '+slots[i].state:cloud[i]?' · 雲端 '+cloud[i]:' · 未接入雲端'))).join('\n'));
 }
