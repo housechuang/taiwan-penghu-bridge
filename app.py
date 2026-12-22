@@ -11,7 +11,7 @@ from PIL import Image
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
-DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
+DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','exhibit_control':{'mode':'follow','level':10,'interval':6},'simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
 KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
 ADMIN=os.getenv('ADMIN_TOKEN','')
 import secrets,muse
@@ -44,7 +44,10 @@ def config_check(c):
     sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
-    return {'saturation':number(c.get('saturation',65),0,100),'cloud':number(c.get('cloud',66),0,100),'roads':number(c.get('roads',1),0,1),'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
+    ec=c.get('exhibit_control',{'mode':'follow','level':10,'interval':6})
+    if not isinstance(ec,dict) or ec.get('mode') not in ('follow','manual','cycle'):raise ValueError('展演控制模式錯誤')
+    exhibit={'mode':ec['mode'],'level':int(number(ec.get('level',10),1,10)),'interval':int(number(ec.get('interval',6),3,60))}
+    return {'exhibit_control':exhibit,'saturation':number(c.get('saturation',65),0,100),'cloud':number(c.get('cloud',66),0,100),'roads':number(c.get('roads',1),0,1),'deck':number(c.get('deck',72),0,100),'sky':number(c.get('sky',65),0,100),'sea':number(c.get('sea',55),0,100),'weights':w,'limits':lim,'interval':int(iv),'mode':mode,'typhoon':c['typhoon'],'simulation':sim}
 try:CONFIG=config_check(read_json(DATA/'config.json',DEFAULT))
 except (ValueError,TypeError,KeyError):CONFIG=config_check(DEFAULT)
 
@@ -97,7 +100,7 @@ def state():
         last_info={'fetched_at':last['fetched_at'],'result':compute({**last['values'],'typhoon':c['typhoon']},c)}
     if c['mode']=='sim':result=compute(c['simulation'],c);status='sim';values=c['simulation']
     else:result=current;status='live' if current is not None else 'unavailable';values={**(snap or {}).get('values',{}),'typhoon':c['typhoon']}
-    return {'marine':marine.latest,'server_time':nowstr(),'config':c,'snapshot':snap,'last_valid':last_info,'result':result,'status':status,'values':values,'images':images,'history':history,'updating':updating,'admin_enabled':bool(ADMIN),'storage_note':'檔案儲存於伺服器 DATA_DIR；免費暫存主機重啟可能清除設定。'}
+    return {'marine':marine.latest,'server_time':nowstr(),'config':c,'exhibit_control':c['exhibit_control'],'snapshot':snap,'last_valid':last_info,'result':result,'status':status,'values':values,'images':images,'history':history,'updating':updating,'admin_enabled':bool(ADMIN),'storage_note':'檔案儲存於伺服器 DATA_DIR；免費暫存主機重啟可能清除設定。'}
 
 def collector():
     global SNAP,LAST,UPDATING
