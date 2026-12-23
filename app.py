@@ -11,7 +11,7 @@ from PIL import Image
 from sources import build_live,TZ
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('DATA_DIR',str(ROOT/'data'))); DATA.mkdir(parents=True,exist_ok=True)
-DEFAULT={'weights':{'cancel':25,'delay':15,'wind':10,'gust':10,'rain':5,'strait':10,'wave':20,'short':5},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8},'interval':300,'typhoon':False,'mode':'live','exhibit_control':{'mode':'follow','level':10,'interval':6},'simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'typhoon':False}}
+DEFAULT={'weights':{'cancel':20,'delay':15,'wind':8,'gust':7,'rain':3,'strait':7,'wave':15,'short':5,'visibility':10,'ferry':10},'limits':{'wind':18,'gust':28,'rain':80,'strait':20,'wave':5,'short':8,'visibility':5000},'interval':300,'typhoon':False,'mode':'live','exhibit_control':{'mode':'follow','level':10,'interval':6},'simulation':{'cancel':0,'delay':0,'wind':2,'gust':4,'rain':0,'strait':4,'wave':1,'short':6,'visibility':10000,'ferry':0,'typhoon':False}}
 KEYS=list(DEFAULT['weights']); LOCK=threading.RLock(); WAKE=threading.Event(); HISTORY=deque(maxlen=288); SNAP=None; LAST=None; UPDATING=False
 ADMIN=os.getenv('ADMIN_TOKEN','')
 import secrets,muse
@@ -31,17 +31,19 @@ def number(x,lo,hi):
     return x
 
 def config_check(c):
-    if 'strait' not in c['weights']:
+    if 'strait' not in c['weights'] and 'visibility' in c['weights']:
         c={**c,'weights':{**dict.fromkeys(KEYS,0),**c['weights']},
            'limits':{**DEFAULT['limits'],**c['limits']},'simulation':{**DEFAULT['simulation'],**c['simulation']}}
+    if 'visibility' not in c['weights'] or 'ferry' not in c['weights']:
+        c={**c,'weights':DEFAULT['weights'].copy(),'limits':{**DEFAULT['limits'],**c['limits']},'simulation':{**DEFAULT['simulation'],**c['simulation']}}
     w={k:number(c['weights'][k],0,100) for k in KEYS}
     if abs(sum(w.values())-100)>1e-6:raise ValueError('權重總和必須為 100')
-    lim={k:number(c['limits'][k],1,500) for k in ('wind','gust','rain','strait','wave','short')}
+    lim={k:number(c['limits'][k],551 if k=='visibility' else 1,10000 if k=='visibility' else 500) for k in DEFAULT['limits']}
     iv=number(c['interval'],300,1800)
     if iv!=int(iv):raise ValueError('更新秒數須為整數')
     mode=c['mode'];
     if mode not in ('live','sim'):raise ValueError('模式錯誤')
-    sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay') else 1000) for k in KEYS}
+    sim={k:number(c['simulation'][k],0,100 if k in ('cancel','delay','ferry') else 10000 if k=='visibility' else 1000) for k in KEYS}
     if type(c['typhoon']) is not bool or type(c['simulation']['typhoon']) is not bool:raise ValueError('颱風欄位錯誤')
     sim['typhoon']=c['simulation']['typhoon']
     ec=c.get('exhibit_control',{'mode':'follow','level':10,'interval':6})
@@ -72,6 +74,7 @@ def compute(v,c):
     for k in active:
         limit=c['limits'].get(k,100)
         ratio=min(1,max(0,v[k]/limit))
+        if k=='visibility':ratio=1-min(1,max(0,(v[k]-550)/(limit-550)))
         if k=='short':
             ratio=(1-ratio)*min(1,v.get('wave',0)/2)
         losses[k]=round(weights[k]*ratio*100/total,3)
