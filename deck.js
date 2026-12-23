@@ -88,7 +88,7 @@ const valid=(slot,t)=>!!slot?.image&&(slot.stale||t-slot.at<(slot.ttl||60000))&&
 function label(){
  const t=Date.now(),enabled=s.config.deck??72;
  for(const v of remote.values())if(v.credit&&t-v.at>=(v.ttl||60000))gray(v);
- const all=slots.map((v,i)=>v||remote.get(i));
+ const all=slots.map((v,i)=>{const cloud=remote.get(i);if(cloud?.credit==='Muse · 接收'&&valid(cloud,t)&&(!v?.onAir||!valid(v,t)||v.stale))return cloud;return v||cloud});
  const ready=all.map((x,i)=>valid(x,t)?i:-1).filter(i=>i>=0);
  const rotate=s.config.roads??1;
  const down=names.map((_,i)=>i).filter(i=>!ready.includes(i)&&![14,15].includes(i));
