@@ -96,11 +96,29 @@ def get_weather(now):
     try:return weather_stats(json.loads(get(url)),now)
     except Exception as e:raise ValueError('中央氣象署讀取失敗（'+type(e).__name__+'）；請確認網路，或將申請的 API 金鑰存入 cwa_key.txt。若已有金鑰，請檢查金鑰及測站資料。') from None
 
+def airport_visibility(now):
+    # NOAA Aviation Weather Center METAR, RCQC (Penghu).
+    rows=json.loads(get('https://aviationweather.gov/api/data/metar?ids=RCQC&format=json'))
+    if not isinstance(rows,list) or not rows:raise ValueError('無 METAR')
+    row=rows[0]
+    stamp=datetime.fromtimestamp(float(row['obsTime']),timezone.utc)
+    if not -300 <= (now-stamp).total_seconds() <= 5400:raise ValueError('METAR 過期')
+    raw=str(row.get('rawOb',''))
+    # International METAR: visibility follows wind, optionally variable direction.
+    m=re.search(r'\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(?:\d{3}V\d{3}\s+)?(CAVOK|\d{4})(?=\s|$)',raw)
+    if m:
+        value=10000 if m[1] in ('CAVOK','9999') else int(m[1])
+    else:
+        vis=str(row.get('visib','')).rstrip('+')
+        value=round(float(vis)*1609.344)
+    if not 0<=value<=100000:raise ValueError('能見度異常')
+    return value,stamp.astimezone(TZ).isoformat(timespec='seconds')
+
 def build_live():
     now=datetime.now(TZ);n=now.hour*60+now.minute
     res={'ok':False,'checked_at':now.strftime('%Y-%m-%d %H:%M:%S（臺灣時間）'),'values':{},'errors':[]}
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        futures=[pool.submit(lambda u,a:flight_stats(get(u),a,n),ARR,True),pool.submit(lambda u,a:flight_stats(get(u),a,n),DEP,False),pool.submit(get_weather,now)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures=[pool.submit(lambda u,a:flight_stats(get(u),a,n),ARR,True),pool.submit(lambda u,a:flight_stats(get(u),a,n),DEP,False),pool.submit(get_weather,now),pool.submit(airport_visibility,now)]
         flights=[]
         for name,f in zip(('到站','離站'),futures[:2]):
             try:flights.append(f.result())
@@ -121,5 +139,10 @@ def build_live():
         try:
             w,stamp=futures[2].result();res['values'].update(w);res['weather_message']='氣象署澎湖站：觀測 '+stamp;res['weather_observed_at']=stamp
         except Exception as e:res['weather_message']='氣象署：未取得有效觀測。';res['errors'].append(str(e))
+        try:
+            vis,stamp=futures[3].result();res['values']['visibility']=vis;res['visibility_observed_at']=stamp
+        except Exception:
+            res['visibility_message']='機場能見度未取得或過期'
+    res['ferry_message']='客輪資料尚未串接 TDX'
     res['ok']=all(k in res['values'] for k in ('cancel','wind','gust','rain')) and not res['errors'];return res
 
