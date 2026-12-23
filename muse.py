@@ -7,7 +7,7 @@ LIMIT = threading.BoundedSemaphore(2)
 frames = {}
 paused = set()
 selected = None
-STALE = 90000
+STALE = 240000
 
 def now():
     return time.time_ns() // 1000000
@@ -46,9 +46,12 @@ def encode(data):
     with Image.open(io.BytesIO(data),formats=['JPEG','PNG','WEBP']) as im:
         if im.width*im.height>9000000 or min(im.size)<100 or getattr(im,'is_animated',False):
             raise ValueError()
-        frame = ImageOps.fit(ImageOps.exif_transpose(im).convert('RGB'),(1280,720))
+        frame = ImageOps.fit(ImageOps.exif_transpose(im).convert('RGB'),(640,360))
         buf = io.BytesIO()
-        frame.save(buf,'JPEG',quality=85)
+        for quality in (65,50,35,25,15,8):
+            buf.seek(0); buf.truncate()
+            frame.save(buf,'JPEG',quality=quality,optimize=True)
+            if buf.tell()<=15000:break
         return buf.getvalue()
 
 def accept(i, stamp, data):
@@ -57,7 +60,7 @@ def accept(i, stamp, data):
     digest = hashlib.sha256(data).digest()
     if prev and (delta<=0 or prev['digest']==digest):
         return 409,dict(error='重複或過期影像')
-    count = prev['count']+1 if 6000<=delta<=15000 else 1
+    count = prev['count']+1 if 60000<=delta<=150000 else 1
     live = count>=3 or bool(prev and prev['live'])
     frames[i]=dict(at=stamp,data=data,digest=digest,count=count,live=live,gray=False)
     return 200,dict(ok=True,i=i,count=count,live=live,at=stamp)
