@@ -410,7 +410,9 @@ function renderer(canvas){
    ctx.lineJoin='round';ctx.lineCap='round';paintCoast(ms);
    const t=Date.now(),P=camera.project,parts=[],breaks=new Set([12,end]);
    for(const [a,b] of camera.gaps){breaks.add(a);breaks.add(b)}
-   const push=row.length?ease((t-row[0].birth)/1100):0;
+   // One full lane advance takes exactly one arrival interval. Linear phase keeps
+   // every existing panel moving continuously; the next insertion preserves its depth.
+   const push=row.length?clamp((t-row[0].birth)/3000):0;
    for(let i=0;alpha&&i<row.length;i++){
      const f=row[i],z0=near*pow(step,i-1+push),z1=z0*step;
      if(z0>=end)break;
