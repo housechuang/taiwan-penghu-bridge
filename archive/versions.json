@@ -805,5 +805,15 @@
   "shot": "2026-12-23T09:08:38+00:00",
   "related": 0,
   "kind": "live"
+ },
+ {
+  "id": 88,
+  "version": "V2.50",
+  "title": "Make bridge deck image conveyor move continuously between 3-second frame insertions",
+  "ref": "003396413d462afcbef138ceaaeca7ff72cc97e3",
+  "date": "2026-12-23T17:14:56+08:00",
+  "shot": "2026-12-23T09:16:18+00:00",
+  "related": 0,
+  "kind": "live"
  }
 ]
