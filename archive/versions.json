@@ -755,5 +755,15 @@
   "shot": "2026-12-23T02:39:41+00:00",
   "related": 0,
   "kind": "live"
+ },
+ {
+  "id": 83,
+  "version": "V2.50",
+  "title": "Add RCQC METAR visibility adapter; ferry pending TDX",
+  "ref": "19f150ba6ddb5707fb33acf92994f11efc5501c8",
+  "date": "2026-12-23T11:44:21+08:00",
+  "shot": "2026-12-23T03:45:47+00:00",
+  "related": 0,
+  "kind": "live"
  }
 ]
