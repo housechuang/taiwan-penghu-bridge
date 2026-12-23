@@ -94,6 +94,16 @@ body:has(#exhibit:not(.hidden)) #footer{padding-inline:16px}
 <section id="monitor" class="hidden"><div class="card"><h2>資料來源與目前計算</h2><div id="monitorMsg" class="msg"></div><div class="split section"><div><h3>數據轉譯明細</h3><table><thead><tr><th>數據</th><th>目前數值</th><th>權重</th><th>扣分</th></tr></thead><tbody id="calcRows"></tbody></table></div><div><h3>航班統計（臺灣本島往返澎湖）</h3><table><thead><tr><th>方向</th><th>納入</th><th>取消</th><th>延誤</th><th>未知</th></tr></thead><tbody id="flightStats"></tbody></table><p class="note" id="coverage"></p><p class="note source">官方資料：<a href="https://www.mkport.gov.tw/Flight/moreArrival.aspx?1=1&amp;MenuID=5F8C5942FDC5D1C4" target="_blank" rel="noopener">到站班表</a> · <a href="https://www.mkport.gov.tw/Flight/moreDeparture.aspx?1=1&amp;MenuID=059C94DDF3E4E522" target="_blank" rel="noopener">離站班表</a> · <a href="https://data.gov.tw/dataset/9178" target="_blank" rel="noopener">氣象署觀測資料</a></p></div></div></div><div class="card section"><h2>本次航班明細</h2><div class="scroll"><table><thead><tr><th>方向</th><th>航班</th><th>地點</th><th>表定</th><th>網站時間</th><th>判定</th></tr></thead><tbody id="flightRows"></tbody></table></div></div><div class="card section"><h2>擷取紀錄（本次伺服器運行，最多288筆）</h2><div class="scroll"><table><thead><tr><th>更新時間</th><th>狀態</th><th>指數</th><th>說明</th></tr></thead><tbody id="history"></tbody></table></div></div></section>
 <style>
 /* Admin information architecture: clear horizontal and vertical separators */
+/* V2.54: balanced columns and stronger section headings */
+#admin .split{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+#admin .split>div{width:100%;box-sizing:border-box}
+#admin .split>div+div{border-left:1px solid var(--line)}
+#admin .split h3,#admin .split h4{font-size:clamp(19px,1.55vw,23px);font-weight:750;line-height:1.35;letter-spacing:.025em}
+#admin #musePanel>summary,#admin details>summary{font-size:clamp(16px,1.2vw,19px);font-weight:700;line-height:1.45}
+#admin .adminQuick a{font-size:clamp(15px,1.1vw,18px);font-weight:750}
+#admin #artUpload{font-size:clamp(21px,1.7vw,26px);font-weight:750}
+@media(max-width:850px){#admin .split{grid-template-columns:minmax(0,1fr)}#admin .split>div+div{border-left:0;border-top:1px solid var(--line)}}
+
 #admin .adminQuick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
 #admin .adminQuick a{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;padding:9px 8px;border:0;border-right:1px solid var(--line);border-radius:0;background:transparent;font-weight:650}
 #admin .adminQuick a:last-child{border-right:0}
