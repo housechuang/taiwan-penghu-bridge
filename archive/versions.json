@@ -775,5 +775,15 @@
   "shot": "2026-12-23T04:06:50+00:00",
   "related": 0,
   "kind": "live"
+ },
+ {
+  "id": 85,
+  "version": "V2.50",
+  "title": "Expose authenticated MUSE frame status and latest preview endpoint",
+  "ref": "8aa41fef9d9ea02787912343c299d18de67a20d5",
+  "date": "2026-12-23T12:23:39+08:00",
+  "shot": "2026-12-23T04:25:09+00:00",
+  "related": 0,
+  "kind": "live"
  }
 ]
