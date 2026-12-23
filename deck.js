@@ -4,17 +4,18 @@ const links=['RIGDDp48PsU', 'nanhaifloatingpier', 'qimeipier', 'beiliaoscenicare
 links.push('/live/14','/live/15');
 const remote=new Map();
 let cloud={},cloudCheck=0;
+const daylight=()=>{const h=new Date(Date.now()+28800000).getUTCHours();return h>=6&&h<18};
 let nextPoll=0,polling=false,offlineIndex=-1,liveCount=0,paused=false;
 async function refreshShots(){
- polling=true;nextPoll=Date.now()+3000;
+ polling=true;nextPoll=Date.now()+30000;
  try{
    const res=await fetch('/api/cameras',{cache:'no-store',signal:AbortSignal.timeout(4500)});
    const list=await res.json();
    if(Date.now()>=cloudCheck){
-     cloudCheck=Date.now()+10000;
+     cloudCheck=Date.now()+90000;
      fetch('/api/cloud-status',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(v=>cloud=v).catch(()=>{});
    }
-   for(const i of remote.keys())if(!list.some(r=>r.i===i))remote.delete(i);
+   for(const i of remote.keys())if(!list.some(r=>r.i===i)){const v=remote.get(i);if(v.credit)gray(v);else remote.delete(i)}
    await Promise.allSettled(list.map(async({i,at,credit,revision,ttl,source:kind,stale=false})=>{
      // Always fetch the server's MUSE frame; local browser slots must not block it.
      const existing=remote.get(i);
@@ -22,7 +23,7 @@ async function refreshShots(){
      if(stale&&existing?.at===at&&existing.credit){
        gray(existing);existing.revision=revision;return;
      }
-     const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+     const r=await fetch('/camera/'+i+'/'+at+'.jpg',{cache:'default',signal:AbortSignal.timeout(4500)});
      if(!r.ok)return;
      const img=await createImageBitmap(await r.blob());
      try{
@@ -100,7 +101,7 @@ function label(){
  // Replace a changing source in place so its slot and caption move together.
  for(let j=0;j<frames.length;j++){
    const f=frames[j];
-   if(!f.down&&ready.includes(f.i)&&(!valid(f,t)||f.owner!==all[f.i]||f.stale!==!!all[f.i].stale))
+   if(!f.down&&ready.includes(f.i)&&(f.at!==all[f.i].at||!valid(f,t)||f.owner!==all[f.i]||f.stale!==!!all[f.i].stale))
      frames[j]=makeFrame(f.i,f.birth);
  }
  frames=frames.filter(f=>enabled&&!paused&&t-f.birth<48000&&(f.down?down.includes(f.i):!!f.stale===!!f.owner.stale&&valid(f,t)&&all.includes(f.owner)&&valid(f.owner,t)));
@@ -141,9 +142,9 @@ function replace(i,slot){
  label();
 }
 function frame(source,w,h){
- const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;
- const c=canvas.getContext('2d'),k=Math.max(1280/w,720/h);
- c.drawImage(source,(1280-w*k)/2,(720-h*k)/2,w*k,h*k);
+ const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;
+ const c=canvas.getContext('2d'),k=Math.max(640/w,360/h);
+ c.drawImage(source,(640-w*k)/2,(360-h*k)/2,w*k,h*k);
  return canvas;
 }
 const probe=document.createElement('canvas');probe.width=160;probe.height=90;
@@ -186,7 +187,7 @@ async function grab(slot){
  finally{clearTimeout(timer);slot.busy=false;label()}
 }
 function tick(){
- if(!offline&&!paused&&!polling&&!document.hidden&&Date.now()>=nextPoll)refreshShots();
+ if(!offline&&!paused&&!polling&&!document.hidden&&daylight()&&(s.config.deck??72)&&Date.now()>=nextPoll)refreshShots();
  for(const slot of slots)if(slot?.onAir){
    if(slot.stale&&slot.sent&&!slot.upload){
      if(Date.now()>=(slot.holdDue||0)){
