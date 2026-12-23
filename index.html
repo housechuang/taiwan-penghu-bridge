@@ -139,6 +139,12 @@ body:has(#exhibit:not(.hidden)) #footer{padding-inline:16px}
 #admin .adminQuick a+a{border-top:1px solid var(--line)}
 #admin .split>div>.row{display:flex;flex-direction:column;align-items:stretch}
 #admin h3{font-size:clamp(20px,1.6vw,24px);font-weight:750}
+
+/* V2.56: horizontal quick navigation, single-column content */
+#admin .adminQuick{grid-template-columns:repeat(5,minmax(0,1fr))}
+#admin .adminQuick a{justify-content:center;text-align:center;padding:12px 6px;border:0;min-width:0;overflow-wrap:anywhere}
+#admin .adminQuick a+a{border-top:0;border-left:1px solid var(--line)}
+@media(max-width:520px){#admin .adminQuick a{font-size:13px;padding:10px 3px}}
 </style><section id="admin" class="hidden"><div class="card"><h2>管理後台</h2><nav class="adminQuick" aria-label="後台功能導覽"><a href="#exhibitControl">展演控制</a><a href="#visualSettings">畫面與留言</a><a href="#musePanel">影像來源</a><a href="#indexSettings">指數設定</a><a href="#artUpload">橋梁圖庫</a></nav><p class="note">建議操作順序：先確認影像來源，再設定展演模式與畫面效果；指數權重及模擬數據屬進階設定。</p>
 <details id="musePanel">
 <summary>Muse 影像 · 批次核准與監控</summary>
