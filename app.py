@@ -273,7 +273,10 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 frame=muse.frames.get(i)
                 data=frame['data'] if frame and frame['at']==stamp else None
-            if data:return self.send(200,data,'image/jpeg','no-store')
+            if data:
+                with Image.open(io.BytesIO(data)) as im:
+                    im.thumbnail((320,180));buf=io.BytesIO();im.convert('RGB').save(buf,'JPEG',quality=72,optimize=True)
+                return self.send(200,buf.getvalue(),'image/jpeg','no-store')
             return self.js(404,{'error':'此張影像已更新或不存在'})
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
