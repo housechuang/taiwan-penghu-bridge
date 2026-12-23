@@ -785,5 +785,15 @@
   "shot": "2026-12-23T04:25:09+00:00",
   "related": 0,
   "kind": "live"
+ },
+ {
+  "id": 86,
+  "version": "V2.50",
+  "title": "Style bridge artwork upload panel like exhibit control and arrange ten levels in two rows",
+  "ref": "59a3c74ccd6469cbf4f61f0ea38220416960d1f7",
+  "date": "2026-12-23T16:26:37+08:00",
+  "shot": "2026-12-23T08:28:05+00:00",
+  "related": 0,
+  "kind": "live"
  }
 ]
