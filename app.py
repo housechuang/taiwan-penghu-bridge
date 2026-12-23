@@ -263,6 +263,18 @@ class Handler(BaseHTTPRequestHandler):
                 for name in ('capture.py','sources.json','start.command','README.txt'):
                     z.write(ROOT/'mac'/name,path[1:-4]+'/'+name)
             return self.send(200,buf.getvalue(),'application/zip')
+        if path=='/api/muse/status':
+            if not self.auth():return self.js(401,{'error':'請確認管理金鑰'})
+            with LOCK:return self.js(200,{'rows':muse.status(),'server_time':nowstr()})
+        muse_preview=re.fullmatch(r'/api/muse/preview/(0[0-9]|1[0-3])/([0-9]{13})[.]jpg',path)
+        if muse_preview:
+            if not self.auth():return self.js(401,{'error':'請確認管理金鑰'})
+            i=int(muse_preview[1]);stamp=int(muse_preview[2])
+            with LOCK:
+                frame=muse.frames.get(i)
+                data=frame['data'] if frame and frame['at']==stamp else None
+            if data:return self.send(200,data,'image/jpeg','no-store')
+            return self.js(404,{'error':'此張影像已更新或不存在'})
         if path=='/api/cameras':
             if CONFIG.get('deck',72):snapshots.demand()
             return self.js(200,camera_list())
