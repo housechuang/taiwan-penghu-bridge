@@ -765,5 +765,15 @@
   "shot": "2026-12-23T03:45:47+00:00",
   "related": 0,
   "kind": "live"
+ },
+ {
+  "id": 84,
+  "version": "V2.50",
+  "title": "restore ten clickable exhibit bridge levels and compact two-row artwork upload grid",
+  "ref": "9320a0216ea83662d64ff4be3d93523bfeaa71b2",
+  "date": "2026-12-23T12:05:21+08:00",
+  "shot": "2026-12-23T04:06:50+00:00",
+  "related": 0,
+  "kind": "live"
  }
 ]
