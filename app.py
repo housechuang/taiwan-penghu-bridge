@@ -279,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,buf.getvalue(),'image/jpeg','no-store')
             return self.js(404,{'error':'此張影像已更新或不存在'})
         if path=='/api/cameras':
-            if CONFIG.get('deck',72):snapshots.demand()
+            if CONFIG.get('deck',72) and 6 <= (time.gmtime(time.time()+28800).tm_hour) < 18 and not muse.frames:snapshots.demand()
             return self.js(200,camera_list())
         if path=='/api/cloud-status':return self.js(200,snapshots.report())
         cam=re.fullmatch(r'/camera/([0-9]|1[0-5])/([0-9]{13})[.]jpg',path)
@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 manual=None if local else cameras.get(int(cam[1]))
                 shot=local or manual or snapshots.current().get(int(cam[1]))
             if shot and shot[0]==int(cam[2]) and (not manual or time.time()*1000-manual[2]<60000):
-                return self.send(200,shot[1],'image/jpeg')
+                return self.send(200,shot[1],'image/jpeg','private, max-age=86400, immutable' if local else 'no-store')
             return self.js(404,{'error':'離線'})
         if path=='/api/mapshots':return self.js(200,map_list())
         shot=re.fullmatch(r'/mapshots/(air|sea)/([0-9]{13})[.]jpg',path)
